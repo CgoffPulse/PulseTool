@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { buildCampaignContext, getCampaign, getClientBySlug } from '@/lib/social/queries';
-import { getLatestReviewLink } from '@/lib/social/review-queries';
+import { getLatestReviewLinkForRender } from '@/lib/social/review-queries';
 import { calendarLabel } from '@/lib/social/review';
 import { CalendarView } from '@/components/social/calendar-view';
 import { CampaignAnchor } from '@/components/social/campaign-anchor';
@@ -20,7 +20,8 @@ export default async function CampaignCalendarPage({
   const ctx = await buildCampaignContext(client, campaign);
 
   // The review snapshot keeps the dates the client saw. Say so when they differ.
-  const latest = await getLatestReviewLink(campaign.id);
+  // Deduped with the same lookup in CalendarView.
+  const latest = await getLatestReviewLinkForRender(campaign.id);
   const seen = latest?.link.snapshot.label ?? null;
   const reviewedAs = seen && seen !== calendarLabel(campaign) ? seen : null;
 

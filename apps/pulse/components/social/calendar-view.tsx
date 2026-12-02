@@ -19,7 +19,7 @@ import { currentUser } from '@/lib/session';
 import { calendarState, canSendForReview, isAddedAfterReview } from '@/lib/social/review';
 import {
   getLatestAnsweredReviewLink,
-  getLatestReviewLink,
+  getLatestReviewLinkForRender,
   listClientContacts,
 } from '@/lib/social/review-queries';
 import { SendForReview } from '@/components/social/send-for-review';
@@ -65,7 +65,7 @@ export async function CalendarView({
 
   const [contacts, latest, answered, user] = await Promise.all([
     listClientContacts(client.id),
-    getLatestReviewLink(ctx.month.id),
+    getLatestReviewLinkForRender(ctx.month.id),
     getLatestAnsweredReviewLink(ctx.month.id),
     currentUser(),
   ]);

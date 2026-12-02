@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { format } from 'date-fns';
 import { q, qOne } from '@/lib/db';
 import { hashToken, isWellFormedToken } from './tokens';
@@ -119,6 +120,13 @@ export async function getLatestReviewLink(
 }
 
 /**
+ * `getLatestReviewLink` deduped within one server render, for server components
+ * only: the campaign calendar page and `CalendarView` both need it. Server
+ * actions call `getLatestReviewLink`, so a read after a write is never stale.
+ */
+export const getLatestReviewLinkForRender = cache(getLatestReviewLink);
+
+/**
  * Newest review link for the calendar that the client answered, revoked or not,
  * with that answer. Pulse's calendar page marks posts missing from its snapshot.
  */
@@ -200,19 +208,45 @@ export const APPROVED_ARCHIVE_SQL = `
    where pt.purpose = 'approval'
      and pt.artifact_kind = 'calendar'
      and cu.client_id = (select o.client_id from command.client_users o where o.id = $1)
-   order by v.responded_at desc, pt.created_at desc`;
+   order by v.responded_at desc, pt.created_at desc
+   limit $2 offset $3`;
+
+/**
+ * Approved calendars per archive page. Each one renders a full calendar and has
+ * its creative signed, so a client with years of approvals is paged instead of
+ * rendering every calendar at once.
+ */
+export const ARCHIVE_PAGE_SIZE = 6;
 
 export interface ArchivedCalendar {
   snapshot: CalendarSnapshot;
   approvedAt: string;
 }
 
-/** Every approved calendar for the client behind `client_user_id`, newest first. */
-export async function listApprovedCalendarsForContact(client_user_id: string): Promise<ArchivedCalendar[]> {
+/** Page `page` (1 based) of the approved calendars for the client behind `client_user_id`, newest first. */
+export async function listApprovedCalendarsForContact(
+  client_user_id: string,
+  page = 1,
+): Promise<{ calendars: ArchivedCalendar[]; hasOlder: boolean }> {
+  const n = Number.isInteger(page) && page >= 1 ? page : 1;
   const rows = await q<{ snapshot: CalendarSnapshot; responded_at: Stamp }>(APPROVED_ARCHIVE_SQL, [
     client_user_id,
+    ARCHIVE_PAGE_SIZE + 1,
+    (n - 1) * ARCHIVE_PAGE_SIZE,
   ]);
-  return rows.map((r) => ({ snapshot: r.snapshot, approvedAt: iso(r.responded_at) as string }));
+  return {
+    calendars: rows
+      .slice(0, ARCHIVE_PAGE_SIZE)
+      .map((r) => ({ snapshot: r.snapshot, approvedAt: iso(r.responded_at) as string })),
+    hasOlder: rows.length > ARCHIVE_PAGE_SIZE,
+  };
+}
+
+/** The archive page number from `?page=`. Anything but a whole number from 1 to 1000 is page 1. */
+export function archivePage(value: string | string[] | undefined): number {
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,3}$/.test(value)) return 1;
+  const n = Number(value);
+  return n <= 1000 ? n : 1;
 }
 
 /**

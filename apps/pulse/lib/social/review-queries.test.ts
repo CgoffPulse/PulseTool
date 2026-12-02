@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({ q: vi.fn(), qOne: vi.fn() }));
 vi.mock('@/lib/db', () => db);
 
-import { getLatestAnsweredReviewLink, listApprovedCalendarsForContact, resolveReviewToken } from './review-queries';
+import {
+  ARCHIVE_PAGE_SIZE,
+  archivePage,
+  getLatestAnsweredReviewLink,
+  listApprovedCalendarsForContact,
+  resolveReviewToken,
+} from './review-queries';
 import { hashToken } from './tokens';
 
 const TOKEN = 'A'.repeat(43);
@@ -133,15 +139,51 @@ describe('listApprovedCalendarsForContact', () => {
     db.q.mockResolvedValueOnce([
       { snapshot: LINK_ROW.snapshot, responded_at: new Date('2026-12-03T00:00:00.000Z') },
     ]);
-    expect(await listApprovedCalendarsForContact('u1')).toEqual([
-      { snapshot: LINK_ROW.snapshot, approvedAt: '2026-12-03T00:00:00.000Z' },
-    ]);
+    expect(await listApprovedCalendarsForContact('u1')).toEqual({
+      calendars: [{ snapshot: LINK_ROW.snapshot, approvedAt: '2026-12-03T00:00:00.000Z' }],
+      hasOlder: false,
+    });
     const [sql, params] = db.q.mock.calls[0];
-    expect(params).toEqual(['u1']);
+    expect(params).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, 0]);
+    expect(sql).toMatch(/limit \$2 offset \$3/);
     expect(sql).toMatch(/v\.verdict = 'approved'/);
     expect(sql).toMatch(/cu\.client_id = \(select o\.client_id from command\.client_users o where o\.id = \$1\)/);
     expect(sql).toMatch(/order by v\.responded_at desc/);
     const selectList = sql.slice(0, sql.indexOf('from'));
     expect(selectList).not.toMatch(/\bid\b|email|minted_by|token/);
+  });
+});
+
+describe('archive paging', () => {
+  const row = (d: number) => ({
+    snapshot: LINK_ROW.snapshot,
+    responded_at: new Date(Date.UTC(2026, 0, d)),
+  });
+
+  it('returns one page and says whether older calendars exist', async () => {
+    db.q.mockResolvedValueOnce(Array.from({ length: ARCHIVE_PAGE_SIZE + 1 }, (_, i) => row(i + 1)));
+    const out = await listApprovedCalendarsForContact('u1', 2);
+    expect(out.calendars).toHaveLength(ARCHIVE_PAGE_SIZE);
+    expect(out.hasOlder).toBe(true);
+    expect(db.q.mock.calls[0][1]).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, ARCHIVE_PAGE_SIZE]);
+  });
+
+  it('treats a bad page number as page 1', async () => {
+    db.q.mockResolvedValueOnce([]);
+    expect(await listApprovedCalendarsForContact('u1', 0)).toEqual({ calendars: [], hasOlder: false });
+    expect(db.q.mock.calls[0][1]).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, 0]);
+  });
+
+  it('reads ?page= strictly', () => {
+    expect(archivePage(undefined)).toBe(1);
+    expect(archivePage('2')).toBe(2);
+    expect(archivePage('1000')).toBe(1000);
+    expect(archivePage('1001')).toBe(1);
+    expect(archivePage('0')).toBe(1);
+    expect(archivePage('-1')).toBe(1);
+    expect(archivePage('2.5')).toBe(1);
+    expect(archivePage('02')).toBe(1);
+    expect(archivePage(['2', '3'])).toBe(1);
+    expect(archivePage('1e3')).toBe(1);
   });
 });

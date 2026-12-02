@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { supabaseServer } from './supabase/server';
 import type {
   CaptureItem,
@@ -21,13 +22,18 @@ import type {
 
 // ============================================================================
 // Read helpers used by Server Components.
+//
+// A few are wrapped in React `cache` because a layout and its page both ask
+// for the same row in one request (the client by slug, the campaign, people,
+// shoot templates). `cache` dedupes within one server render only; outside
+// React Server Components it calls straight through.
 // ============================================================================
 
 // ============================================================================
 // People + notifications (Phase 2.1)
 // ============================================================================
 
-export async function listPeople(): Promise<Person[]> {
+export const listPeople = cache(async function listPeople(): Promise<Person[]> {
   const sb = supabaseServer();
   const { data, error } = await sb
     .from('people')
@@ -36,7 +42,7 @@ export async function listPeople(): Promise<Person[]> {
     .order('name');
   if (error) throw error;
   return (data ?? []) as Person[];
-}
+});
 
 export async function getPersonById(id: string): Promise<Person | null> {
   const sb = supabaseServer();
@@ -101,7 +107,7 @@ export async function listClients(): Promise<Client[]> {
   return (data ?? []) as Client[];
 }
 
-export async function getClientBySlug(slug: string): Promise<Client | null> {
+export const getClientBySlug = cache(async function getClientBySlug(slug: string): Promise<Client | null> {
   const sb = supabaseServer();
   const { data, error } = await sb
     .from('clients')
@@ -110,9 +116,9 @@ export async function getClientBySlug(slug: string): Promise<Client | null> {
     .maybeSingle();
   if (error) throw error;
   return (data as Client) ?? null;
-}
+});
 
-export async function listShootTemplates(): Promise<ShootTemplate[]> {
+export const listShootTemplates = cache(async function listShootTemplates(): Promise<ShootTemplate[]> {
   const sb = supabaseServer();
   const { data, error } = await sb
     .from('shoot_templates')
@@ -120,7 +126,7 @@ export async function listShootTemplates(): Promise<ShootTemplate[]> {
     .order('name');
   if (error) throw error;
   return (data ?? []) as ShootTemplate[];
-}
+});
 
 export async function listHolidays(): Promise<Holiday[]> {
   const sb = supabaseServer();
@@ -281,22 +287,21 @@ export async function listUploadedCreative(
   return (data ?? []).map(r => ({ post_id: r.post_id as string, label: (r.label as string | null) ?? null }));
 }
 
+/** One request: post_platforms joined to the calendar's posts, oldest first. */
 export async function listPostPlatforms(month_id: string): Promise<PostPlatform[]> {
   const sb = supabaseServer();
-  const { data: posts, error: postsError } = await sb
-    .from('posts')
-    .select('id')
-    .eq('month_id', month_id);
-  if (postsError) throw postsError;
-  const ids = (posts ?? []).map(p => p.id as string);
-  if (ids.length === 0) return [];
   const { data, error } = await sb
     .from('post_platforms')
-    .select('id, post_id, platform, posted_at')
-    .in('post_id', ids)
+    .select('id, post_id, platform, posted_at, posts!inner(month_id)')
+    .eq('posts.month_id', month_id)
     .order('created_at', { ascending: true });
   if (error) throw error;
-  return (data ?? []) as PostPlatform[];
+  return (data ?? []).map(r => ({
+    id: r.id as string,
+    post_id: r.post_id as string,
+    platform: r.platform as string,
+    posted_at: (r.posted_at as string | null) ?? null,
+  }));
 }
 
 export async function listCaptureItems(shoot_id: string): Promise<CaptureItem[]> {
@@ -433,7 +438,7 @@ export async function buildMonthContext(
  * A campaign calendar by id. Null unless the row is a campaign that belongs to
  * this client, so a campaign URL under another client's slug is a 404.
  */
-export async function getCampaign(
+export const getCampaign = cache(async function getCampaign(
   client_id: string,
   id: string
 ): Promise<MonthRow | null> {
@@ -448,7 +453,7 @@ export async function getCampaign(
     .maybeSingle();
   if (error) throw error;
   return (data as MonthRow) ?? null;
-}
+});
 
 export async function buildCampaignContext(
   client: Client,

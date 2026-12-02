@@ -33,11 +33,13 @@ export async function PlanningView({
   const client = ctx.client;
   const slug = clientSlug;
   const month = monthSlug;
-  const templates = await listShootTemplates();
-  const holidays = await listHolidays();
-  const people = await listPeople();
-  const postPlatforms = await listPostPlatforms(ctx.month.id);
-  const creative = await listUploadedCreative(ctx.month.id);
+  const [templates, holidays, people, postPlatforms, creative] = await Promise.all([
+    listShootTemplates(),
+    listHolidays(),
+    listPeople(),
+    listPostPlatforms(ctx.month.id),
+    listUploadedCreative(ctx.month.id),
+  ]);
 
   // Build the var bundles the month drafter sends to Voice.
   const pillarMix = formatPillarMix(ctx.strategic_frame);
