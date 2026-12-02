@@ -1,4 +1,5 @@
 import { q, qOne } from '@/lib/db';
+import { hashToken, isWellFormedToken } from './tokens';
 import type { CalendarSnapshot, ClientContact, ReviewLink, ReviewVerdict } from './types';
 
 // Neither `token` nor `token_hash` is ever selected here. They must not reach a component.
@@ -94,4 +95,57 @@ export async function getLatestReviewLink(
   const link = toReviewLink(row);
   const v = await qOne<VerdictRow>(LATEST_VERDICT_SQL, [link.id]);
   return { link, verdict: v ? toReviewVerdict(v) : null };
+}
+
+// Selects neither `token` nor `token_hash`; the hash is only compared in the where clause.
+// Revoked and expired rows are returned too: `linkStatus` decides what the client sees.
+export const RESOLVE_LINK_SQL = `
+  select pt.id, pt.client_user_id, pt.artifact_id, pt.snapshot, pt.minted_by, pt.built_by,
+         pt.expires_at, pt.consumed_at, pt.revoked_at, pt.created_at,
+         exists (
+           select 1
+             from command.portal_tokens n
+            where n.purpose = 'approval'
+              and n.artifact_kind = 'calendar'
+              and n.artifact_id = pt.artifact_id
+              and n.created_at > pt.created_at
+         ) as has_newer_link,
+         coalesce(c.name, '') as client_name,
+         nullif(btrim(cu.name), '') as contact_name
+    from command.portal_tokens pt
+    join command.client_users cu on cu.id = pt.client_user_id
+    left join public.clients c on c.id = cu.client_id
+   where pt.token_hash = $1
+     and pt.purpose = 'approval'
+     and pt.artifact_kind = 'calendar'`;
+
+interface ResolvedRow extends LinkRow {
+  has_newer_link: boolean;
+  client_name: string;
+  contact_name: string | null;
+}
+
+/**
+ * The review link behind a public `/review/<token>` URL. Null, before any
+ * query, for a malformed token; null for an unknown one.
+ */
+export async function resolveReviewToken(token: string): Promise<{
+  link: ReviewLink;
+  verdict: ReviewVerdict | null;
+  hasNewerLink: boolean;
+  clientName: string;
+  contactName: string | null;
+} | null> {
+  if (!isWellFormedToken(token)) return null;
+  const row = await qOne<ResolvedRow>(RESOLVE_LINK_SQL, [hashToken(token)]);
+  if (!row) return null;
+  const link = toReviewLink(row);
+  const v = await qOne<VerdictRow>(LATEST_VERDICT_SQL, [link.id]);
+  return {
+    link,
+    verdict: v ? toReviewVerdict(v) : null,
+    hasNewerLink: row.has_newer_link === true,
+    clientName: row.client_name,
+    contactName: row.contact_name,
+  };
 }

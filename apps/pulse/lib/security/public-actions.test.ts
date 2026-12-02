@@ -45,6 +45,26 @@ describe('server actions reachable from the root layout', () => {
   });
 });
 
+describe('the public review page', () => {
+  const graph = moduleGraph(['app/review/[token]/page.tsx']);
+
+  it('imports no module holding server actions', () => {
+    const owners = [...graph].filter(([, src]) => isServerActionModule(src)).map(([file]) => file);
+    expect(owners).toEqual([]);
+  });
+
+  it('imports no internal chrome', () => {
+    const chrome = [
+      'components/shell.tsx',
+      'components/top-bar.tsx',
+      'components/command-palette.tsx',
+      'components/quick-task-form.tsx',
+      'components/health-footer.tsx',
+    ];
+    expect([...graph.keys()].filter((f) => chrome.includes(f))).toEqual([]);
+  });
+});
+
 describe('exportedActions', () => {
   it('reads the first statement past a braced return type', () => {
     const src = `'use server';\nexport async function f(a: { x: number }): Promise<{ ok: true }> {\n  await requireUser();\n  return { ok: true };\n}\n`;
