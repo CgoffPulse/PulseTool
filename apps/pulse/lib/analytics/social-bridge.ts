@@ -111,6 +111,7 @@ export async function createDraftPostFromRec(
        )
        select m.id from months m, c
         where m.client_id = $1
+          and m.kind = 'monthly'
           and m.month <= c.cur
         order by m.month desc
         limit 1`,
@@ -122,7 +123,7 @@ export async function createDraftPostFromRec(
       const inserted = await qOne<{ id: string }>(
         `insert into months (client_id, month)
          values ($1, date_trunc('month', current_date)::date)
-         on conflict (client_id, month) do update set updated_at = now()
+         on conflict (client_id, month) where kind = 'monthly' do update set updated_at = now()
          returning id`,
         [input.client_id]
       );

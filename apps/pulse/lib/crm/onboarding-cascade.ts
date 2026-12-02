@@ -193,7 +193,7 @@ async function seedFirstMonth(clientId: string): Promise<string | null> {
     );
     if (inserted) return inserted.id;
     const existing = await qOne<{ id: string }>(
-      `select id from months where client_id = $1 and month = $2::date limit 1`,
+      `select id from months where client_id = $1 and month = $2::date and kind = 'monthly' limit 1`,
       [clientId, month]
     );
     return existing?.id ?? null;
