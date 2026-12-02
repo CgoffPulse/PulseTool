@@ -39,6 +39,8 @@ export function postStatusIndex(s: PostStatus): number {
 }
 export type ShootAssetStatus = 'not_scheduled' | 'scheduled' | 'captured' | 'delivered';
 export type MonthStatus = 'draft' | 'ready' | 'sent';
+export type CalendarKind = 'monthly' | 'campaign';
+export type Verdict = 'approved' | 'changes_requested';
 export type ClientFit = 'onsc' | 'el_pueblito' | 'both';
 export type ShootClientScope = 'onsc' | 'el_pueblito' | 'either';
 export type AssetProviderKind = 'drive' | 'dam' | 'nas' | 'supabase';
@@ -132,6 +134,15 @@ export interface MonthRow {
   month: string;
   cadence_override: string | null;
   status: MonthStatus;
+  kind: CalendarKind;
+  name: string | null;
+  range_start: string | null;
+  range_end: string | null;
+  anchor_date: string | null;
+  sent_at: string | null;
+  built_by: string | null;
+  review_due_day: number;
+  linear_warning: string | null;
 }
 
 export interface Shoot {
@@ -363,4 +374,59 @@ export interface MonthContext {
   quota: ContentQuota | null;
   shoots: ShootWithTemplate[];
   posts: Post[];
+}
+
+export interface PostPlatform {
+  id: string;
+  post_id: string;
+  platform: string;
+  posted_at: string | null;
+}
+
+export interface ClientContact {
+  id: string;
+  client_id: string;
+  name: string | null;
+  email: string | null;
+  archived: boolean;
+}
+
+export interface SnapshotPost {
+  post_id: string;
+  post_date: string;
+  post_time: string | null;
+  platforms: string[];
+  content_type: string;
+  caption: string | null;
+  asset_refs: string[];
+}
+
+export interface CalendarSnapshot {
+  calendar_kind: CalendarKind;
+  label: string;
+  posts: SnapshotPost[];
+  taken_at: string;
+}
+
+// `token` and `token_hash` are deliberately absent. Neither may reach a React component.
+export interface ReviewLink {
+  id: string;
+  client_user_id: string;
+  artifact_id: string;
+  snapshot: CalendarSnapshot;
+  minted_by: string;
+  built_by: string | null;
+  expires_at: string;
+  consumed_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface ReviewVerdict {
+  id: string;
+  portal_token_id: string;
+  verdict: Verdict;
+  responder_name: string;
+  note: string | null;
+  responded_at: string;
 }

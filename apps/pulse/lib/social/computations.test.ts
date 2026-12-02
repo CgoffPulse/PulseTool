@@ -119,7 +119,8 @@ const POSTS: Post[] = POST_SPECS.map(([date, type, bundle], i) => ({
 }));
 
 const ctx: MonthContext = {
-  month: { id: 'm', client_id: 'c', month: '2026-05-01', cadence_override: null, status: 'draft' },
+  month: { id: 'm', client_id: 'c', month: '2026-05-01', cadence_override: null, status: 'draft',
+    kind: 'monthly', name: null, range_start: null, range_end: null, anchor_date: null, sent_at: null, built_by: null, review_due_day: 20, linear_warning: null },
   client: { id: 'c', name: 'ONSC', slug: 'onsc', color: '#000', archived: false },
   strategic_frame: {
     id: 'sf',

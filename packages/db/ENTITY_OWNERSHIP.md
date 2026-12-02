@@ -24,6 +24,7 @@ The canonical contract for which Pulse tool owns which database entity.
 | `months`                  | public  | `@pulse/social`  | —                | Tool-internal. |
 | `shoots`                  | public  | `@pulse/social`  | —                | Tool-internal. |
 | `posts`                   | public  | `@pulse/social`  | —                | Tool-internal. |
+| `post_platforms`          | public  | `@pulse/pulse`   | —                | One row per post and platform. Cascades from `posts`. |
 | `assets`                  | public  | `@pulse/social`  | —                | Tool-internal. |
 | `capture_items`           | public  | `@pulse/social`  | —                | Tool-internal. |
 | `people`                  | public  | `@pulse/social`  | all ro           | Slug-soft `assigned_person_id` columns across `command.*` reference `public.people.id`. |
@@ -40,8 +41,9 @@ The canonical contract for which Pulse tool owns which database entity.
 | `command.tasks`           | command | `@pulse/huddle`  | all ro           | The unified agency task model. Auto-created by `@pulse/voice` signal-ingest cron via `signal_key` idempotency. Backfilled from `dev.tasks` preserving UUIDs. |
 | `command.signals`         | command | `@pulse/voice`   | `@pulse/huddle` ro | **Dual writer:** `@pulse/huddle` UI may insert manual signals; `@pulse/voice`'s signals-ingest cron is the primary writer (consumes the action engine + cross-app event streams). Append-only; processed-state machine. |
 | `command.approvals`       | command | `@pulse/huddle`  | `@pulse/social` ro | Artifact-keyed approval state. `@pulse/social` reads to gate post / brief publication; `@pulse/huddle` is the only writer. |
-| `command.client_users`    | command | `@pulse/huddle`  | —                | Per-client portal logins (magic-link). |
-| `command.portal_tokens`   | command | `@pulse/huddle`  | —                | Single-use signed-URL grants. Append-only with a `consumed_at` flip. |
+| `command.client_users`    | command | `@pulse/pulse`   | —                | Per-client named contacts for review links. Records, not logins. |
+| `command.portal_tokens`   | command | `@pulse/pulse`   | —                | Single-use signed-URL grants. Append-only with a `consumed_at` flip. |
+| `command.review_verdicts` | command | `@pulse/pulse`   | —                | One immutable client verdict per review link. Unique on `portal_token_id`; update and delete rules are no-ops. |
 | `command.followups`       | command | `@pulse/huddle`  | `@pulse/crm` ro  | **Dual-writer transition:** `@pulse/crm` migrates its existing `crm-followups` cron writer here over time; meanwhile `@pulse/huddle` is the canonical writer for the new follow-up kinds (`shoot.post`, `retainer.renewal`, `approval.chase`, `onboarding.check_in`). |
 | `_migrations`             | public  | (infrastructure) | (infrastructure) | Bookkeeping for `pnpm migrate`. |
 
