@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from './supabase/server';
+import { requireUser } from '@/lib/session';
 import { PLATFORMS } from './platforms';
 import type {
   ContentType,
@@ -84,6 +85,7 @@ export async function setPostPlatforms(input: {
   client_slug: string;
   month_slug: string;
 }): Promise<void> {
+  await requireUser();
   const allowed: readonly string[] = PLATFORMS;
   for (const name of input.platforms) {
     if (!allowed.includes(name)) throw new Error(`Unknown platform: ${name}`);
@@ -122,6 +124,7 @@ export async function markPlatformPosted(input: {
   client_slug: string;
   month_slug: string;
 }): Promise<void> {
+  await requireUser();
   const sb = supabaseServer();
   const { data, error } = await sb
     .from('post_platforms')

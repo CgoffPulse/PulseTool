@@ -72,11 +72,11 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Everything, including /api, except Next internals (/_next/*, which no
-     * app route can use: _ folders are private) and the files in
-     * public/. Deliberately no file-extension exclusion: a dynamic route
-     * segment such as /clients/x.png must still be gated.
+     * Everything, including /api, except Next's static chunks and image
+     * optimizer and the exact files in public/. No broad prefix or
+     * file-extension exclusion: /brand/missing.png or a dynamic segment such
+     * as /clients/x.png must still pass through the proxy.
      */
-    '/((?!_next/|favicon.ico|brand/).*)',
+    '/((?!_next/static/|_next/image|favicon\\.ico$|brand/pulse-mark\\.png$).*)',
   ],
 };
