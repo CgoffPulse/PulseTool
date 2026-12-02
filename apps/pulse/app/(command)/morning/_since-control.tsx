@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Clock } from 'lucide-react';
+import { formatDisplayDateTime } from '@/lib/social/format-date';
 
 const STORAGE_KEY = 'pulse-morning-last-viewed';
 // Migrate legacy key once on first read (pre-consolidation users).
@@ -55,7 +56,7 @@ export function SinceControl({ initialSince }: { initialSince: string }) {
           <Clock size={12} className="mr-1 inline" /> Show changes since
         </span>
         <code className="font-mono text-[10px] text-charcoal/55">
-          {new Date(since).toLocaleString()}
+          {formatDisplayDateTime(since)}
         </code>
       </div>
       <div className="flex flex-wrap items-center gap-2">

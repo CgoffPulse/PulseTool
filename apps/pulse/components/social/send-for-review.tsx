@@ -11,6 +11,7 @@ import {
   sendForReview,
 } from '@/lib/social/review-actions';
 import { cn } from '@/lib/social/utils';
+import { formatDisplayDate } from '@/lib/social/format-date';
 
 const STATE_LABEL: Record<CalendarState, string> = {
   draft: 'Draft',
@@ -218,7 +219,7 @@ export function SendForReview({
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-charcoal/70">
           <span>
             This link expired
-            {activeLinkExpires ? ` on ${new Date(activeLinkExpires).toLocaleDateString()}` : ''}.
+            {activeLinkExpires ? ` on ${formatDisplayDate(activeLinkExpires)}` : ''}.
           </span>
           <button type="button" onClick={revokeAndResend} disabled={pending} className={primary}>
             Revoke and send again
@@ -229,7 +230,7 @@ export function SendForReview({
       {state === 'sent_for_review' && activeLinkId && !activeLinkExpired ? (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-charcoal/70">
           {activeLinkExpires ? (
-            <span>Link expires {new Date(activeLinkExpires).toLocaleDateString()}.</span>
+            <span>Link expires {formatDisplayDate(activeLinkExpires)}.</span>
           ) : null}
           <button type="button" onClick={revoke} disabled={pending} className={secondary}>
             Revoke link
