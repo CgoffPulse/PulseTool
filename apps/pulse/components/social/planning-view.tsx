@@ -10,7 +10,7 @@ import { CoveragePanel } from '@/components/social/coverage-panel';
 import { AiMonthDrafter } from '@/components/social/ai-month-drafter';
 import { NotificationBanner } from '@/components/social/notification-banner';
 import { CONTENT_TYPE_LABEL, type MonthContext } from '@/lib/social/types';
-import { shootSupport, visibleShoots } from '@/lib/social/shoot-support';
+import { newPostAnchorDate, shootSupport, visibleShoots } from '@/lib/social/shoot-support';
 
 /**
  * The planning grid, coverage rail and notifications, shared by the monthly page
@@ -77,6 +77,7 @@ export async function PlanningView({
           shoots={visibleShoots(mode, ctx.shoots)}
           allowShoots={allowShoots}
           shootNote={shootNote}
+          newPostDate={newPostAnchorDate(mode, ctx.month)}
           templates={templates}
           clientId={client.id}
           people={people}

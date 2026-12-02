@@ -16,3 +16,33 @@ export function shootSupport(mode: CalendarMode): { allowShoots: boolean; note: 
 export function visibleShoots<T>(mode: CalendarMode, shoots: T[]): T[] {
   return shootSupport(mode).allowShoots ? shoots : [];
 }
+
+/**
+ * Planning grid column headings, in order. The Shoot column is inert on a
+ * campaign, so it goes away with the per-post shoot select.
+ */
+export function planningColumns(allowShoots: boolean): string[] {
+  return [
+    'Date',
+    'Time',
+    'Pillar',
+    'Type',
+    'Description / hook',
+    'Platforms',
+    ...(allowShoots ? ['Shoot'] : []),
+    'Status',
+  ];
+}
+
+/**
+ * The date a new post lands on for a campaign: the anchor, else the range
+ * start. Null means the caller keeps its own default (today), which is what a
+ * monthly calendar always does.
+ */
+export function newPostAnchorDate(
+  mode: CalendarMode,
+  campaign: { anchor_date: string | null; range_start: string | null },
+): string | null {
+  if (mode !== 'campaign') return null;
+  return campaign.anchor_date ?? campaign.range_start ?? null;
+}

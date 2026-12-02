@@ -32,6 +32,8 @@ import { AiCaptionHelper } from './ai-caption-helper';
 import { CreativeUpload, type UploadedCreative } from './creative-upload';
 import { cn } from '@/lib/social/utils';
 import { PLATFORMS } from '@/lib/social/platforms';
+import { planningColumns } from '@/lib/social/shoot-support';
+import { removalPrompt } from '@/lib/social/platform-toggle';
 
 const CELL =
   'w-full rounded-md border border-transparent bg-transparent px-2.5 py-2 text-sm text-charcoal placeholder:text-charcoal/35 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20 transition-colors duration-fast';
@@ -60,6 +62,7 @@ export function PlanningGrid({
   people = [],
   allowShoots = true,
   shootNote = null,
+  newPostDate = null,
 }: {
   clientSlug: string;
   monthSlug: string;
@@ -75,13 +78,14 @@ export function PlanningGrid({
   /** False on a campaign: no shoot bundles, shot lists or shoot controls. */
   allowShoots?: boolean;
   shootNote?: string | null;
+  /** Campaign anchor (or range start). Null keeps today, as a month does. */
+  newPostDate?: string | null;
 }) {
   const router = useRouter();
   const [, start] = useTransition();
-  // Platform edits get their own transition: controls stay disabled until the
-  // action and the refresh land, so a second click never builds from stale props.
-  const [platformBusy, startPlatform] = useTransition();
   const [filter, setFilter] = useState<'all' | 'shoot' | 'no_shoot'>('all');
+
+  const columns = planningColumns(allowShoots);
 
   const sortedPosts = useMemo(
     () =>
@@ -112,8 +116,15 @@ export function PlanningGrid({
     });
   };
 
-  const onSetPlatforms = (post_id: string, platforms: string[]) => {
-    startPlatform(async () => {
+  // Platform edits run in the row's own transition (see PostRow): that row's
+  // controls stay disabled until the action and the refresh land, so a second
+  // click never builds from stale props, and other rows are not held up.
+  const onSetPlatforms = (
+    run: (cb: () => Promise<void>) => void,
+    post_id: string,
+    platforms: string[],
+  ) => {
+    run(async () => {
       await setPostPlatforms({
         post_id,
         platforms,
@@ -124,8 +135,13 @@ export function PlanningGrid({
     });
   };
 
-  const onTogglePosted = (post_id: string, platform: string, posted: boolean) => {
-    startPlatform(async () => {
+  const onTogglePosted = (
+    run: (cb: () => Promise<void>) => void,
+    post_id: string,
+    platform: string,
+    posted: boolean,
+  ) => {
+    run(async () => {
       await markPlatformPosted({
         post_id,
         platform,
@@ -138,8 +154,7 @@ export function PlanningGrid({
   };
 
   const onAddPost = () => {
-    const today = new Date();
-    const iso = today.toISOString().slice(0, 10);
+    const iso = newPostDate ?? new Date().toISOString().slice(0, 10);
     start(async () => {
       await createPost({
         month_id: monthId,
@@ -212,21 +227,21 @@ export function PlanningGrid({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-cream-dk/60 bg-cream-lt/60 text-[10px] uppercase tracking-eyebrow text-charcoal/55">
-                <th className="px-5 py-3 text-left font-semibold">Date</th>
-                <th className="px-3 py-3 text-left font-semibold">Time</th>
-                <th className="px-3 py-3 text-left font-semibold">Pillar</th>
-                <th className="px-3 py-3 text-left font-semibold">Type</th>
-                <th className="px-3 py-3 text-left font-semibold">Description / hook</th>
-                <th className="px-3 py-3 text-left font-semibold">Platforms</th>
-                <th className="px-3 py-3 text-left font-semibold">Shoot</th>
-                <th className="px-3 py-3 text-left font-semibold">Status</th>
+                {columns.map((c, i) => (
+                  <th
+                    key={c}
+                    className={cn('py-3 text-left font-semibold', i === 0 ? 'px-5' : 'px-3')}
+                  >
+                    {c}
+                  </th>
+                ))}
                 <th className="px-3 py-3"></th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-6 py-20 text-center text-sm text-charcoal/55">
+                  <td colSpan={columns.length + 1} className="px-6 py-20 text-center text-sm text-charcoal/55">
                     {sortedPosts.length === 0 ? (
                       <>
                         <CalendarDays
@@ -250,14 +265,14 @@ export function PlanningGrid({
                       key={p.id}
                       post={p}
                       shoots={shoots}
-                      platformBusy={platformBusy}
+                      allowShoots={allowShoots}
                       platformRows={postPlatforms.filter(r => r.post_id === p.id)}
                       uploaded={creative.filter(c => c.post_id === p.id)}
                       clientSlug={clientSlug}
                       monthSlug={monthSlug}
-                      onSetPlatforms={names => onSetPlatforms(p.id, names)}
-                      onTogglePosted={(platform, posted) =>
-                        onTogglePosted(p.id, platform, posted)
+                      onSetPlatforms={(run, names) => onSetPlatforms(run, p.id, names)}
+                      onTogglePosted={(run, platform, posted) =>
+                        onTogglePosted(run, p.id, platform, posted)
                       }
                       onPatch={patch => onPatch(p.id, patch)}
                       onDelete={() => onDelete(p.id)}
@@ -324,7 +339,7 @@ function FilterToggle({
 function PostRow({
   post,
   shoots,
-  platformBusy,
+  allowShoots,
   platformRows,
   onSetPlatforms,
   onTogglePosted,
@@ -338,18 +353,24 @@ function PostRow({
 }: {
   post: Post;
   shoots: ShootWithTemplate[];
-  platformBusy: boolean;
+  allowShoots: boolean;
   platformRows: PostPlatform[];
   uploaded: UploadedCreative[];
   clientSlug: string;
   monthSlug: string;
-  onSetPlatforms: (platforms: string[]) => void;
-  onTogglePosted: (platform: string, posted: boolean) => void;
+  onSetPlatforms: (run: (cb: () => Promise<void>) => void, platforms: string[]) => void;
+  onTogglePosted: (
+    run: (cb: () => Promise<void>) => void,
+    platform: string,
+    posted: boolean,
+  ) => void;
   onPatch: (patch: Partial<Post>) => void;
   onDelete: () => void;
   showDate: boolean;
   clientId?: string | null;
 }) {
+  // This row's own transition: only this row's platform controls lock while it saves.
+  const [platformBusy, startPlatform] = useTransition();
   const [description, setDescription] = useState(post.description ?? '');
   return (
     <tr
@@ -450,25 +471,27 @@ function PostRow({
         <PlatformsCell
           rows={platformRows}
           busy={platformBusy}
-          onSet={onSetPlatforms}
-          onTogglePosted={onTogglePosted}
+          onSet={names => onSetPlatforms(startPlatform, names)}
+          onTogglePosted={(platform, posted) => onTogglePosted(startPlatform, platform, posted)}
         />
       </td>
-      <td className="px-2 py-3 align-middle min-w-[180px]">
-        <select
-          className={CELL}
-          defaultValue={post.shoot_id ?? ''}
-          onChange={e => onPatch({ shoot_id: e.target.value || null })}
-        >
-          <option value="">No shoot</option>
-          {shoots.map(s => (
-            <option key={s.id} value={s.id}>
-              Shoot {s.bundle_number}
-              {s.template ? ` · ${s.template.name}` : ''}
-            </option>
-          ))}
-        </select>
-      </td>
+      {allowShoots ? (
+        <td className="px-2 py-3 align-middle min-w-[180px]">
+          <select
+            className={CELL}
+            defaultValue={post.shoot_id ?? ''}
+            onChange={e => onPatch({ shoot_id: e.target.value || null })}
+          >
+            <option value="">No shoot</option>
+            {shoots.map(s => (
+              <option key={s.id} value={s.id}>
+                Shoot {s.bundle_number}
+                {s.template ? ` · ${s.template.name}` : ''}
+              </option>
+            ))}
+          </select>
+        </td>
+      ) : null}
       <td className="px-2 py-3 align-middle min-w-[180px]">
         <StatusPipeline
           status={post.status}
@@ -510,7 +533,9 @@ function PlatformsCell({
   useEffect(() => {
     if (!busy) intended.current = null;
   }, [busy, signature]);
-  const toggle = (name: string) => {
+  // A posted platform asks before it goes: removing it deletes its posted date.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const apply = (name: string) => {
     const base = intended.current ?? selected;
     const next = base.includes(name)
       ? base.filter(n => n !== name)
@@ -518,6 +543,17 @@ function PlatformsCell({
     intended.current = next;
     onSet(next);
   };
+  const toggle = (name: string) => {
+    const base = intended.current ?? selected;
+    if (base.includes(name) && removalPrompt(rows, name)) {
+      setConfirming(name);
+      return;
+    }
+    apply(name);
+  };
+  const prompt = confirming ? removalPrompt(rows, confirming) : null;
+  // Once the rows change (a refresh landed), an open question is stale.
+  useEffect(() => setConfirming(null), [signature]);
   const togglePosted = (name: string, posted: boolean) => {
     // Never fire against a platform whose add or remove is still in flight.
     if (intended.current && !intended.current.includes(name)) return;
@@ -547,6 +583,36 @@ function PlatformsCell({
           );
         })}
       </div>
+      {confirming && prompt ? (
+        <div
+          role="alertdialog"
+          aria-label={prompt}
+          className="space-y-1.5 rounded-md border border-amber-mid/40 bg-amber-light/30 px-2 py-1.5 text-[11px] text-amber-deep"
+        >
+          <p>{prompt}</p>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const name = confirming;
+                setConfirming(null);
+                apply(name);
+              }}
+              className="rounded-full bg-green-deep px-2 py-0.5 text-cream disabled:opacity-60"
+            >
+              Remove
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(null)}
+              className="rounded-full border border-cream-dk px-2 py-0.5 text-charcoal/70 hover:border-amber-mid"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
       {rows.length > 0 && (
         <div className="space-y-0.5">
           {rows.map(r => (
