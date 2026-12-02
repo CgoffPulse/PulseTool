@@ -1,9 +1,6 @@
 import { BrandMark } from '@/components/brand-mark';
 
-export const NOT_ACTIVE_MESSAGE = 'This link is no longer active. Please reach out to Pulse.';
-export const REVISED_MESSAGE = 'This calendar was revised. Pulse will send you the updated version.';
-
-/** A review link that shows no calendar: unknown, revoked, expired or superseded. */
+/** A review link that shows no calendar: unknown, revoked, expired, superseded, or temporarily unavailable. */
 export function LinkStatusMessage({ message }: { message: string }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-cream-lt px-6">

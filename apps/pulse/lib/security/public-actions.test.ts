@@ -46,11 +46,20 @@ describe('server actions reachable from the root layout', () => {
 });
 
 describe('the public review page', () => {
-  const graph = moduleGraph(['app/review/[token]/page.tsx']);
+  const graph = moduleGraph(['app/review/[token]/page.tsx', 'app/review/error.tsx']);
 
   it('imports no module holding server actions', () => {
     const owners = [...graph].filter(([, src]) => isServerActionModule(src)).map(([file]) => file);
     expect(owners).toEqual([]);
+  });
+
+  it('error boundary imports only pure modules', () => {
+    expect([...moduleGraph(['app/review/error.tsx']).keys()].sort()).toEqual([
+      'app/review/_link-status.tsx',
+      'app/review/error.tsx',
+      'components/brand-mark.tsx',
+      'lib/social/review-messages.ts',
+    ]);
   });
 
   it('imports no internal chrome', () => {

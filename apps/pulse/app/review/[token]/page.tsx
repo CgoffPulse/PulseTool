@@ -1,11 +1,10 @@
 import type { Metadata } from 'next';
 import { format, getDay, getDaysInMonth, parseISO } from 'date-fns';
 import { BrandMark } from '@/components/brand-mark';
-import { linkStatus } from '@/lib/social/link-status';
-import { resolveReviewToken } from '@/lib/social/review-queries';
+import { loadReviewView } from '@/lib/social/review-view';
 import type { ReviewVerdict, SnapshotPost } from '@/lib/social/types';
 import { Creative } from '../_creative';
-import { LinkStatusMessage, NOT_ACTIVE_MESSAGE, REVISED_MESSAGE } from '../_link-status';
+import { LinkStatusMessage } from '../_link-status';
 
 // The only unauthenticated page. It imports no module holding internal server
 // actions and no internal chrome, and passes no token or token hash to React.
@@ -173,22 +172,10 @@ function RecordedVerdict({ verdict }: { verdict: ReviewVerdict }) {
 export default async function ReviewPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
 
-  let resolved: Awaited<ReturnType<typeof resolveReviewToken>>;
-  try {
-    resolved = await resolveReviewToken(token);
-  } catch (err) {
-    console.error('review page: could not resolve link', err instanceof Error ? err.message : err);
-    resolved = null;
-  }
-  if (!resolved) return <LinkStatusMessage message={NOT_ACTIVE_MESSAGE} />;
+  const view = await loadReviewView(token, new Date());
+  if (view.kind === 'message') return <LinkStatusMessage message={view.message} />;
 
-  const { link, verdict, hasNewerLink, clientName } = resolved;
-  const status = linkStatus(link, verdict, hasNewerLink, new Date());
-  if (status === 'superseded') return <LinkStatusMessage message={REVISED_MESSAGE} />;
-  if (status === 'revoked' || status === 'expired') {
-    return <LinkStatusMessage message={NOT_ACTIVE_MESSAGE} />;
-  }
-
+  const { status, link, verdict, clientName } = view;
   const { snapshot } = link;
   const months = byMonth(snapshot.posts);
   return (
