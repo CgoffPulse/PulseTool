@@ -1,3 +1,4 @@
+import 'server-only';
 import { supabaseServer } from './supabase/server';
 import { CREATIVE_BUCKET, SIGNED_URL_SECONDS, STORAGE_REF_PREFIX, storagePathForRef } from './storage';
 import type { CalendarSnapshot } from './types';

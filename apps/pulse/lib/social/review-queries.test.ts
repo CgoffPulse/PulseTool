@@ -4,6 +4,7 @@ const db = vi.hoisted(() => ({ q: vi.fn(), qOne: vi.fn() }));
 vi.mock('@/lib/db', () => db);
 
 import {
+  APPROVED_ARCHIVE_SQL,
   ARCHIVE_PAGE_SIZE,
   archivePage,
   getLatestAnsweredReviewLink,
@@ -167,6 +168,10 @@ describe('archive paging', () => {
     expect(out.calendars).toHaveLength(ARCHIVE_PAGE_SIZE);
     expect(out.hasOlder).toBe(true);
     expect(db.q.mock.calls[0][1]).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, ARCHIVE_PAGE_SIZE]);
+  });
+
+  it('orders by a unique tiebreaker last, so pages never repeat or skip a calendar', () => {
+    expect(APPROVED_ARCHIVE_SQL).toMatch(/order by v\.responded_at desc, pt\.created_at desc, pt\.id desc\s+limit/);
   });
 
   it('treats a bad page number as page 1', async () => {

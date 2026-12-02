@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarSnapshot, SnapshotPost } from './types';
+
+vi.mock('server-only', () => ({}));
 
 const storage = vi.hoisted(() => ({ from: vi.fn(), createSignedUrls: vi.fn() }));
 vi.mock('./supabase/server', () => ({
@@ -74,5 +77,12 @@ describe('signSnapshots', () => {
     const input = snap(post([`storage:${A}`]));
     await signSnapshots([input], 'acme');
     expect(input.posts[0].asset_refs).toEqual([`storage:${A}`]);
+  });
+});
+
+describe('creative-urls module', () => {
+  it('is marked server only, so it can never be bundled for the browser', () => {
+    const src = readFileSync(new URL('./creative-urls.ts', import.meta.url), 'utf8');
+    expect(src.split('\n')[0]).toBe("import 'server-only';");
   });
 });

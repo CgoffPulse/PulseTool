@@ -208,7 +208,7 @@ export const APPROVED_ARCHIVE_SQL = `
    where pt.purpose = 'approval'
      and pt.artifact_kind = 'calendar'
      and cu.client_id = (select o.client_id from command.client_users o where o.id = $1)
-   order by v.responded_at desc, pt.created_at desc
+   order by v.responded_at desc, pt.created_at desc, pt.id desc
    limit $2 offset $3`;
 
 /**
