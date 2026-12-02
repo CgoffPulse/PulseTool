@@ -169,6 +169,7 @@ export async function getOrCreateMonth(
     .select('*')
     .eq('client_id', client_id)
     .eq('month', monthIso)
+    .eq('kind', 'monthly')
     .maybeSingle();
   if (existing.error) throw existing.error;
   if (existing.data) return existing.data as MonthRow;

@@ -17,9 +17,10 @@ alter table public.months
   add column review_due_day int not null default 20,
   add column linear_warning text;
 
--- A client may now have several calendars in one month (monthly + campaigns).
+-- A client may now have several calendars in one month (monthly + campaigns);
+-- only one monthly calendar per client and month.
 alter table public.months drop constraint months_client_id_month_key;
-create index months_client_id_month_idx on public.months (client_id, month);
+create unique index months_monthly_client_month_uq on public.months (client_id, month) where kind = 'monthly';
 
 -- `month` stays not null. A campaign stores the first day of its range_start
 -- month there so existing readers of `month` keep working.
