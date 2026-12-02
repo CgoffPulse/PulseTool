@@ -56,6 +56,8 @@ export function PlanningGrid({
   templates,
   clientId,
   people = [],
+  allowShoots = true,
+  shootNote = null,
 }: {
   clientSlug: string;
   monthSlug: string;
@@ -66,6 +68,9 @@ export function PlanningGrid({
   templates: ShootTemplate[];
   clientId?: string | null;
   people?: Person[];
+  /** False on a campaign: no shoot bundles, shot lists or shoot controls. */
+  allowShoots?: boolean;
+  shootNote?: string | null;
 }) {
   const router = useRouter();
   const [, start] = useTransition();
@@ -175,15 +180,19 @@ export function PlanningGrid({
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <FilterToggle value={filter} onChange={setFilter} />
-            <button
-              type="button"
-              onClick={onAddShoot}
-              className="inline-flex items-center gap-1.5 rounded-md border border-cream-dk bg-white px-3.5 py-2 text-xs uppercase tracking-label text-charcoal hover:border-amber-mid hover:text-amber-deep"
-            >
-              <Camera size={13} />
-              Shoot bundle
-            </button>
+            {allowShoots ? (
+              <>
+                <FilterToggle value={filter} onChange={setFilter} />
+                <button
+                  type="button"
+                  onClick={onAddShoot}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-cream-dk bg-white px-3.5 py-2 text-xs uppercase tracking-label text-charcoal hover:border-amber-mid hover:text-amber-deep"
+                >
+                  <Camera size={13} />
+                  Shoot bundle
+                </button>
+              </>
+            ) : null}
             <button
               type="button"
               onClick={onAddPost}
@@ -256,14 +265,18 @@ export function PlanningGrid({
         </div>
       </section>
 
-      <ShootBundles
-        shoots={shoots}
-        templates={templates}
-        clientSlug={clientSlug}
-        monthSlug={monthSlug}
-        posts={sortedPosts}
-        people={people}
-      />
+      {allowShoots ? (
+        <ShootBundles
+          shoots={shoots}
+          templates={templates}
+          clientSlug={clientSlug}
+          monthSlug={monthSlug}
+          posts={sortedPosts}
+          people={people}
+        />
+      ) : shootNote ? (
+        <p className="text-xs italic text-charcoal/55">{shootNote}</p>
+      ) : null}
     </div>
   );
 }

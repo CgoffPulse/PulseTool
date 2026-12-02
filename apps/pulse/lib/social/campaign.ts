@@ -40,7 +40,8 @@ export function shiftCampaign(
   return posts.map((p) => ({ id: p.id, post_date: shiftDate(p.post_date, delta) }));
 }
 
-function validDay(iso: string): boolean {
+/** A real calendar day written yyyy-mm-dd. Rejects 2027-02-30. */
+export function validDay(iso: string): boolean {
   return ISO_DAY.test(iso) && isValid(day(iso));
 }
 

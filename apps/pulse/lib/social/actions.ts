@@ -6,6 +6,7 @@ import { qOne, tx } from '@/lib/db';
 import {
   anchorMonthStart,
   anchorShiftDays,
+  validDay,
   validateCampaignInput,
 } from './campaign';
 import { currentUser, requireUser } from '@/lib/session';
@@ -858,7 +859,7 @@ export async function setCampaignAnchor(input: {
   new_anchor: string;
 }): Promise<AnchorResult> {
   await requireUser();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.new_anchor) || Number.isNaN(Date.parse(input.new_anchor))) {
+  if (!validDay(input.new_anchor)) {
     return { ok: false, reason: 'Enter a valid anchor date.' };
   }
   const result = await tx<AnchorResult>(async (c) => {
@@ -873,6 +874,7 @@ export async function setCampaignAnchor(input: {
     const current = found.rows[0]?.anchor_date;
     if (!current) return { ok: false, reason: 'That campaign could not be found.' };
     const delta = anchorShiftDays(current, input.new_anchor);
+    if (!Number.isFinite(delta)) return { ok: false, reason: 'Enter a valid anchor date.' };
     if (delta === 0) return { ok: true, moved_days: 0 };
     await c.query(`update public.posts set post_date = post_date + $2::int where month_id = $1`, [
       input.month_id,

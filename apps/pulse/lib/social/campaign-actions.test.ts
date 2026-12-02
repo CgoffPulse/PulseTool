@@ -104,6 +104,15 @@ describe('setCampaignAnchor', () => {
     expect(db.tx).not.toHaveBeenCalled();
   });
 
+  it('returns a reason for an impossible date or a non-date without touching the database', async () => {
+    for (const bad of ['2027-02-30', '2027-13-01', 'not a date', '']) {
+      const out = await setCampaignAnchor({ month_id: MONTH_ID, client_slug: 's', new_anchor: bad });
+      expect(out).toEqual({ ok: false, reason: 'Enter a valid anchor date.' });
+    }
+    expect(db.tx).not.toHaveBeenCalled();
+    expect(client.query).not.toHaveBeenCalled();
+  });
+
   it('returns a reason when the campaign is not found for that client slug', async () => {
     client.query.mockResolvedValueOnce({ rows: [] });
     const out = await setCampaignAnchor({ month_id: MONTH_ID, client_slug: 'other', new_anchor: '2027-02-22' });

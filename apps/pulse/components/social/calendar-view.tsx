@@ -14,6 +14,7 @@ import {
 import { Camera } from 'lucide-react';
 import { CONTENT_TYPE_LABEL, type ContentType, type MonthContext } from '@/lib/social/types';
 import { cn } from '@/lib/social/utils';
+import { visibleShoots } from '@/lib/social/shoot-support';
 import { currentUser } from '@/lib/session';
 import { calendarState, canSendForReview, isAddedAfterReview } from '@/lib/social/review';
 import {
@@ -105,7 +106,7 @@ export async function CalendarView({
     postsByDay.set(p.post_date, arr);
   }
   const shootsByDay = new Map<string, typeof ctx.shoots>();
-  for (const s of ctx.shoots) {
+  for (const s of visibleShoots(mode, ctx.shoots)) {
     if (!s.scheduled_date) continue;
     const arr = shootsByDay.get(s.scheduled_date) ?? [];
     arr.push(s);
