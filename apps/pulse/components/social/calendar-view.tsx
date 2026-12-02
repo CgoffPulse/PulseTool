@@ -15,6 +15,7 @@ import { Camera } from 'lucide-react';
 import { CONTENT_TYPE_LABEL, type ContentType, type MonthContext } from '@/lib/social/types';
 import { cn } from '@/lib/social/utils';
 import { visibleShoots } from '@/lib/social/shoot-support';
+import { DAY_POST_LIMIT, overflowLabel } from '@/lib/social/day-overflow';
 import { currentUser } from '@/lib/session';
 import { calendarState, canSendForReview, isAddedAfterReview } from '@/lib/social/review';
 import {
@@ -153,6 +154,7 @@ export async function CalendarView({
           const today = isToday(d);
           const posts = postsByDay.get(isoDay) ?? [];
           const shoots = shootsByDay.get(isoDay) ?? [];
+          const overflow = overflowLabel(posts, p => isAddedAfterReview(p, reviewedLink));
           return (
             <div
               key={isoDay}
@@ -184,7 +186,7 @@ export async function CalendarView({
               </div>
               {posts.length === 0 ? null : (
                 <ul className="space-y-1">
-                  {posts.slice(0, 4).map(p => {
+                  {posts.slice(0, DAY_POST_LIMIT).map(p => {
                     const added = isAddedAfterReview(p, reviewedLink);
                     return (
                     <li
@@ -218,10 +220,8 @@ export async function CalendarView({
                     </li>
                     );
                   })}
-                  {posts.length > 4 ? (
-                    <li className="text-[10px] italic text-charcoal/55">
-                      +{posts.length - 4} more
-                    </li>
+                  {overflow ? (
+                    <li className="text-[10px] italic text-charcoal/55">{overflow}</li>
                   ) : null}
                 </ul>
               )}
