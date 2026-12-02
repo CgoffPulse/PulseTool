@@ -2,6 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from './supabase/server';
+import { qOne, tx } from '@/lib/db';
+import {
+  anchorMonthStart,
+  anchorShiftDays,
+  validateCampaignInput,
+} from './campaign';
 import { currentUser, requireUser } from '@/lib/session';
 import { PLATFORMS } from './platforms';
 import type {
@@ -17,6 +23,8 @@ function revalidateMonth(slug: string, month: string) {
   revalidatePath(`/clients/${slug}/months/${month}/planning`);
   revalidatePath(`/clients/${slug}/months/${month}/production`);
   revalidatePath(`/clients/${slug}/months/${month}/calendar`);
+  // Campaign pages live under /campaigns/<id>, which this helper cannot name.
+  revalidatePath(`/clients/${slug}/campaigns`, 'layout');
 }
 
 /**
@@ -789,4 +797,101 @@ export async function deleteHoliday(id: string) {
   const { error } = await sb.from('holidays').delete().eq('id', id);
   if (error) throw error;
   revalidatePath('/holidays');
+}
+
+
+// ============================================================================
+// Campaign calendars
+// ============================================================================
+
+export type CampaignResult = { ok: true; month_id: string } | { ok: false; reason: string };
+export type AnchorResult = { ok: true; moved_days: number } | { ok: false; reason: string };
+
+/**
+ * Create a campaign calendar. Every refusal is a returned value: production
+ * redacts thrown messages, so the reason would never reach the person.
+ */
+export async function createCampaignCalendar(input: {
+  client_id: string;
+  client_slug: string;
+  name: string;
+  anchor_date: string;
+  range_start: string;
+  range_end: string;
+}): Promise<CampaignResult> {
+  await requireUser();
+  const name = input.name.trim();
+  const refusal = validateCampaignInput({ ...input, name });
+  if (refusal) return { ok: false, reason: refusal };
+
+  const client = await qOne<{ id: string; slug: string }>(
+    `select id, slug from public.clients
+      where id = $1 and archived = false and 'content' = any(service_lines)`,
+    [input.client_id],
+  );
+  if (!client || client.slug !== input.client_slug) {
+    return { ok: false, reason: 'Campaign calendars are for content clients.' };
+  }
+
+  const row = await qOne<{ id: string }>(
+    `insert into public.months (client_id, month, kind, name, range_start, range_end, anchor_date)
+     values ($1, $2::date, 'campaign', $3, $4::date, $5::date, $6::date)
+     returning id`,
+    [client.id, anchorMonthStart(input.range_start), name, input.range_start, input.range_end, input.anchor_date],
+  );
+  if (!row) return { ok: false, reason: 'The campaign could not be saved. Try again.' };
+  revalidatePath('/calendars');
+  revalidatePath(`/clients/${client.slug}`);
+  return { ok: true, month_id: row.id };
+}
+
+/**
+ * Move a campaign's anchor and everything with it: every post date, the range
+ * and the anchor shift by the same number of days, and `months.month` follows
+ * the new range start (a campaign keeps the first day of that month there).
+ * One transaction, two statements, however many posts there are.
+ * Allowed after the client answered: the review snapshot keeps the dates they saw.
+ */
+export async function setCampaignAnchor(input: {
+  month_id: string;
+  client_slug: string;
+  new_anchor: string;
+}): Promise<AnchorResult> {
+  await requireUser();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.new_anchor) || Number.isNaN(Date.parse(input.new_anchor))) {
+    return { ok: false, reason: 'Enter a valid anchor date.' };
+  }
+  const result = await tx<AnchorResult>(async (c) => {
+    const found = await c.query<{ anchor_date: string }>(
+      `select m.anchor_date::text as anchor_date
+         from public.months m
+         join public.clients cl on cl.id = m.client_id
+        where m.id = $1 and m.kind = 'campaign' and cl.slug = $2
+        for update of m`,
+      [input.month_id, input.client_slug],
+    );
+    const current = found.rows[0]?.anchor_date;
+    if (!current) return { ok: false, reason: 'That campaign could not be found.' };
+    const delta = anchorShiftDays(current, input.new_anchor);
+    if (delta === 0) return { ok: true, moved_days: 0 };
+    await c.query(`update public.posts set post_date = post_date + $2::int where month_id = $1`, [
+      input.month_id,
+      delta,
+    ]);
+    await c.query(
+      `update public.months
+          set range_start = range_start + $2::int,
+              range_end = range_end + $2::int,
+              anchor_date = anchor_date + $2::int,
+              month = date_trunc('month', range_start + $2::int)::date
+        where id = $1`,
+      [input.month_id, delta],
+    );
+    return { ok: true, moved_days: delta };
+  });
+  if (result.ok) {
+    revalidatePath('/calendars');
+    revalidatePath(`/clients/${input.client_slug}/campaigns/${input.month_id}`, 'layout');
+  }
+  return result;
 }

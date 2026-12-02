@@ -188,6 +188,7 @@ export async function listAllMonths(): Promise<MonthRow[]> {
   const { data, error } = await sb
     .from('months')
     .select('*')
+    .eq('kind', 'monthly')
     .order('month', { ascending: false });
   if (error) throw error;
   return (data ?? []) as MonthRow[];
@@ -236,6 +237,7 @@ export async function listMonthsForClient(client_id: string): Promise<MonthRow[]
     .from('months')
     .select('*')
     .eq('client_id', client_id)
+    .eq('kind', 'monthly')
     .order('month', { ascending: false });
   if (error) throw error;
   return (data ?? []) as MonthRow[];
@@ -324,7 +326,7 @@ export async function loadEngineSnapshot(today: Date) {
   ] = await Promise.all([
     sb.from('clients').select('*').eq('archived', false),
     sb.from('people').select('*').eq('archived', false),
-    sb.from('months').select('*'),
+    sb.from('months').select('*').eq('kind', 'monthly'),
     sb.from('posts').select('*'),
     sb.from('shoots').select('*'),
     sb.from('shoot_templates').select('*'),
@@ -409,6 +411,42 @@ export async function buildMonthContext(
   monthIso: string
 ): Promise<MonthContext> {
   const month = await getOrCreateMonth(client.id, monthIso);
+  return contextForMonth(client, month, monthIso);
+}
+
+/**
+ * A campaign calendar by id. Null unless the row is a campaign that belongs to
+ * this client, so a campaign URL under another client's slug is a 404.
+ */
+export async function getCampaign(
+  client_id: string,
+  id: string
+): Promise<MonthRow | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  const sb = supabaseServer();
+  const { data, error } = await sb
+    .from('months')
+    .select('*')
+    .eq('id', id)
+    .eq('client_id', client_id)
+    .eq('kind', 'campaign')
+    .maybeSingle();
+  if (error) throw error;
+  return (data as MonthRow) ?? null;
+}
+
+export async function buildCampaignContext(
+  client: Client,
+  campaign: MonthRow
+): Promise<MonthContext> {
+  return contextForMonth(client, campaign, campaign.month);
+}
+
+async function contextForMonth(
+  client: Client,
+  month: MonthRow,
+  monthIso: string
+): Promise<MonthContext> {
   const [strategic_frame, quota, shoots, posts, templates] = await Promise.all([
     getCurrentStrategicFrame(client.id),
     getQuota(client.id, monthIso),

@@ -3,6 +3,7 @@ import { buildOverview, calendarHref, REVIEW_WINDOW_BUSINESS_DAYS, type Overview
 import { listOverviewInput } from '@/lib/social/review-queries';
 import type { CalendarState } from '@/lib/social/review';
 import { cn } from '@/lib/utils';
+import { NewCampaignForm } from '@/components/social/new-campaign-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,8 @@ function Outstanding({ row }: { row: OverviewRow }) {
 
 export default async function CalendarsPage() {
   const today = new Date();
-  const rows = buildOverview(await listOverviewInput(today), today);
+  const input = await listOverviewInput(today);
+  const rows = buildOverview(input, today);
   const waiting = rows.filter((r) => r.businessDaysOutstanding !== null);
   const overdue = waiting.filter((r) => r.overdue).length;
 
@@ -38,6 +40,18 @@ export default async function CalendarsPage() {
           ? 'No client owes an answer right now.'
           : `${waiting.length} waiting on a client${overdue > 0 ? `, ${overdue} overdue` : ''}. Clients have ${REVIEW_WINDOW_BUSINESS_DAYS} business days to answer.`}
       </p>
+
+      <section className="mt-8">
+        <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-stone-500">Campaign calendars</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          A launch package with a date range and an anchor date. Moving the anchor moves every post.
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {input.clients.map((c) => (
+            <NewCampaignForm key={c.id} clientId={c.id} clientSlug={c.slug} clientName={c.name} />
+          ))}
+        </div>
+      </section>
 
       <div className="mt-8 overflow-x-auto rounded-lg border border-stone-200 bg-cream-lt">
         <table className="w-full text-left text-sm">
