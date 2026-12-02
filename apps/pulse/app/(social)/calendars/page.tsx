@@ -15,6 +15,7 @@ const STATE_LABEL: Record<CalendarState, string> = {
 };
 
 function Outstanding({ row }: { row: OverviewRow }) {
+  if (row.linkExpired) return <span className="font-medium text-charcoal">Link expired</span>;
   if (row.businessDaysOutstanding === null) return <span className="text-stone-400">None</span>;
   const n = row.businessDaysOutstanding;
   return (

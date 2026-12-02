@@ -52,21 +52,27 @@ async function assetRefsFor(posts: Post[]): Promise<Record<string, string[]>> {
   return refs;
 }
 
+export type CreateContactResult =
+  | { ok: true; contact: ClientContact }
+  | { ok: false; reason: string };
+
 export async function createClientContact(input: {
   client_id: string;
   name: string;
   email?: string;
-}): Promise<ClientContact> {
+}): Promise<CreateContactResult> {
   await requireUser();
   const name = input.name.trim();
   const email = input.email?.trim() ? input.email.trim() : null;
-  if (!name) throw new Error('Add a name for the contact.');
-  if (email && !EMAIL.test(email)) throw new Error('That email address does not look right.');
-  if (!UUID.test(input.client_id)) throw new Error('Unknown client.');
+  if (!name) return { ok: false, reason: 'Add a name for the contact.' };
+  if (email && !EMAIL.test(email)) {
+    return { ok: false, reason: 'That email address does not look right.' };
+  }
+  if (!UUID.test(input.client_id)) return { ok: false, reason: 'Unknown client.' };
   const client = await qOne<{ id: string }>('select id from public.clients where id = $1', [
     input.client_id,
   ]);
-  if (!client) throw new Error('Unknown client.');
+  if (!client) return { ok: false, reason: 'Unknown client.' };
   let row: ClientContact | null;
   try {
     row = await qOne<ClientContact>(
@@ -76,10 +82,13 @@ export async function createClientContact(input: {
       [input.client_id, name, email],
     );
   } catch {
-    throw new Error('Could not add that contact. Check whether they are already listed.');
+    return {
+      ok: false,
+      reason: 'Could not add that contact. Check whether they are already listed.',
+    };
   }
-  if (!row) throw new Error('Could not add that contact.');
-  return row;
+  if (!row) return { ok: false, reason: 'Could not add that contact.' };
+  return { ok: true, contact: row };
 }
 
 export async function sendForReview(input: {
@@ -257,23 +266,56 @@ export async function retryLinearComment(input: {
   revalidateCalendar(input.client_slug, input.month_slug);
 }
 
+const REVOKE_ANSWERED_MESSAGE = 'The client already answered this calendar.';
+const REVOKE_REVOKED_MESSAGE = 'That link was already revoked.';
+const REVOKE_MISSING_MESSAGE = 'That link could not be found.';
+
+const LOCK_REVOKE_LINK_SQL = `
+  select id, revoked_at
+    from command.portal_tokens
+   where id = $1
+     and purpose = 'approval'
+     and artifact_kind = 'calendar'
+     and artifact_id = $2
+     for update`;
+
 export async function revokeReviewLink(input: {
   link_id: string;
+  month_id: string;
   client_slug: string;
   month_slug: string;
-}): Promise<void> {
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
   await requireUser();
-  if (!UUID.test(input.link_id)) throw new Error('Unknown link.');
-  // A link the client already answered is a record, so only an unanswered one can be revoked.
-  await q(
-    `update command.portal_tokens t
-        set revoked_at = now()
-      where t.id = $1
-        and t.purpose = 'approval'
-        and t.artifact_kind = 'calendar'
-        and t.revoked_at is null
-        and not exists (select 1 from command.review_verdicts v where v.portal_token_id = t.id)`,
-    [input.link_id],
-  );
+  if (!UUID.test(input.link_id) || !UUID.test(input.month_id)) {
+    return { ok: false, reason: REVOKE_MISSING_MESSAGE };
+  }
+  let result: { ok: true } | { ok: false; reason: string };
+  try {
+    result = await tx(async c => {
+      // Lock the link first. A client answering locks the same row, so either
+      // their answer commits before we look, or we finish before they start.
+      const locked = await c.query(LOCK_REVOKE_LINK_SQL, [input.link_id, input.month_id]);
+      const row = locked.rows[0] as { revoked_at: unknown } | undefined;
+      if (!row) return { ok: false as const, reason: REVOKE_MISSING_MESSAGE };
+
+      // A fresh statement under the lock, so it sees any answer that committed while we waited.
+      const answered = await c.query(
+        'select 1 from command.review_verdicts where portal_token_id = $1 limit 1',
+        [input.link_id],
+      );
+      if ((answered.rowCount ?? 0) > 0) return { ok: false as const, reason: REVOKE_ANSWERED_MESSAGE };
+      if (row.revoked_at !== null) return { ok: false as const, reason: REVOKE_REVOKED_MESSAGE };
+
+      await c.query('update command.portal_tokens set revoked_at = now() where id = $1', [
+        input.link_id,
+      ]);
+      return { ok: true as const };
+    });
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code ?? 'unknown';
+    console.error(`revokeReviewLink failed (${code})`);
+    return { ok: false, reason: 'Could not revoke that link. Nothing was changed.' };
+  }
   revalidateCalendar(input.client_slug, input.month_slug);
+  return result;
 }

@@ -125,6 +125,12 @@ export async function CalendarView({
       contacts={contacts}
       activeLinkId={reviewState === 'sent_for_review' && latest ? latest.link.id : null}
       activeLinkExpires={reviewState === 'sent_for_review' && latest ? latest.link.expires_at : null}
+      activeLinkExpired={
+        reviewState === 'sent_for_review' && latest
+          ? Date.parse(latest.link.expires_at) <= Date.now()
+          : false
+      }
+      activeLinkContactId={reviewState === 'sent_for_review' && latest ? latest.link.client_user_id : null}
       sameMaker={sameMaker}
       linearWarning={ctx.month.linear_warning}
     />

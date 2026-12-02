@@ -34,9 +34,9 @@ describe('validateVerdictSubmission', () => {
 
   it('refuses an overlong name or note', () => {
     expect(validateVerdictSubmission({ verdict: 'approved', responderName: 'M'.repeat(201), note: '' }))
-      .toEqual({ ok: false, reason: 'Please keep your name under 200 characters.' });
+      .toEqual({ ok: false, reason: 'Please keep your name to 200 characters or fewer.' });
     expect(validateVerdictSubmission({ verdict: 'changes_requested', responderName: 'Michelle', note: 'x'.repeat(5001) }))
-      .toEqual({ ok: false, reason: 'Please keep your note under 5000 characters.' });
+      .toEqual({ ok: false, reason: 'Please keep your note to 5000 characters or fewer.' });
   });
 
   it('trims the name', () => {

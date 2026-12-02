@@ -955,12 +955,18 @@ export async function prepareCreativeUpload(input: {
   const post = await findCreativePost(input.post_id);
   if (!post) return { ok: false, reason: 'That post could not be found.' };
 
-  const path = storagePathFor({
-    clientSlug: post.client_slug,
-    monthId: post.month_id,
-    postId: post.id,
-    fileName: input.file_name,
-  });
+  let path: string;
+  try {
+    path = storagePathFor({
+      clientSlug: post.client_slug,
+      monthId: post.month_id,
+      postId: post.id,
+      fileName: input.file_name,
+    });
+  } catch {
+    // The client slug or an id failed the storage pattern.
+    return { ok: false, reason: 'This client cannot take uploads yet. Check its slug.' };
+  }
   const { data, error } = await supabaseServer().storage.from(CREATIVE_BUCKET).createSignedUploadUrl(path);
   if (error || !data) {
     console.error('prepareCreativeUpload: signed upload url failed:', error?.message ?? 'no data');
@@ -971,8 +977,8 @@ export async function prepareCreativeUpload(input: {
 
 /**
  * Record an uploaded file as the post's creative. `content_type` is the file's
- * MIME type; the row takes the post's content type. Throws if the path is not
- * this post's folder or the object is not in the bucket.
+ * MIME type; the row takes the post's content type. Refuses, with a reason, if the path
+ * is not this post's folder or the object is not in the bucket.
  */
 export async function attachCreative(input: {
   post_id: string;
@@ -980,23 +986,23 @@ export async function attachCreative(input: {
   content_type: string;
   client_slug: string;
   month_slug: string;
-}): Promise<void> {
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
   await requireUser();
   const post = await findCreativePost(input.post_id);
-  if (!post) throw new Error('That post could not be found.');
+  if (!post) return { ok: false, reason: 'That post could not be found.' };
 
   const prefix = `${post.client_slug}/${post.month_id}/${post.id}/`;
   const name = input.path.startsWith(prefix) ? input.path.slice(prefix.length) : '';
   if (!name || name.includes('/') || name.includes('\\') || name.includes('..')) {
-    throw new Error('That file does not belong to this post.');
+    return { ok: false, reason: 'That file does not belong to this post.' };
   }
   const kind = creativeKind(name);
   if (!ALLOWED_MIME_TYPES.includes(input.content_type) || !kind || !input.content_type.startsWith(`${kind}/`)) {
-    throw new Error('That file type is not supported.');
+    return { ok: false, reason: 'That file type is not supported.' };
   }
 
   const { data: exists, error } = await supabaseServer().storage.from(CREATIVE_BUCKET).exists(input.path);
-  if (error || !exists) throw new Error('The upload did not finish. Try again.');
+  if (error || !exists) return { ok: false, reason: 'The upload did not finish. Try again.' };
 
   // Idempotent: a retried attach for the same object adds no second row.
   await q(
@@ -1008,4 +1014,5 @@ export async function attachCreative(input: {
     [post.id, post.content_type, input.path, name.replace(/^[0-9a-f-]{36}-?/i, '') || name],
   );
   revalidateMonth(input.client_slug, input.month_slug);
+  return { ok: true };
 }

@@ -52,13 +52,14 @@ export function CreativeUpload({
     if (uploadError) return `${file.name}: The upload failed. Try again.`;
 
     try {
-      await attachCreative({
+      const attached = await attachCreative({
         post_id: postId,
         path: prepared.path,
         content_type: file.type,
         client_slug: clientSlug,
         month_slug: monthSlug,
       });
+      if (!attached.ok) return `${file.name}: ${attached.reason}`;
     } catch {
       return `${file.name}: The file uploaded but could not be added to this post. Try again.`;
     }

@@ -63,6 +63,23 @@ describe('prepareCreativeUpload', () => {
     expect(from).not.toHaveBeenCalled();
   });
 
+  it('returns a reason, not a throw, when the client slug fails the storage pattern', async () => {
+    db.qOne.mockResolvedValueOnce({ ...POST, client_slug: 'Bad Slug/..' });
+    expect(await prepareCreativeUpload(FILE)).toEqual({
+      ok: false,
+      reason: 'This client cannot take uploads yet. Check its slug.',
+    });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('returns a reason when the signed url cannot be made', async () => {
+    bucket.createSignedUploadUrl.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+    expect(await prepareCreativeUpload(FILE)).toEqual({
+      ok: false,
+      reason: 'The upload could not start. Try again.',
+    });
+  });
+
   it("returns a signed upload for a path in the post's own folder of the creative bucket", async () => {
     const res = await prepareCreativeUpload(FILE);
     expect(from).toHaveBeenCalledWith('creative');
@@ -83,26 +100,40 @@ describe('attachCreative', () => {
 
   it("refuses a path outside the post's folder", async () => {
     for (const path of ['other/x.mp4', `${PREFIX}../x.mp4`, `${PREFIX}a/b.mp4`, PREFIX]) {
-      await expect(attachCreative({ ...ATTACH, path })).rejects.toThrow();
+      expect(await attachCreative({ ...ATTACH, path })).toEqual({
+        ok: false,
+        reason: 'That file does not belong to this post.',
+      });
     }
     expect(bucket.exists).not.toHaveBeenCalled();
     expect(db.q).not.toHaveBeenCalled();
   });
 
   it('refuses a type that does not match the file', async () => {
-    await expect(attachCreative({ ...ATTACH, content_type: 'image/jpeg' })).rejects.toThrow();
-    await expect(attachCreative({ ...ATTACH, content_type: 'application/pdf' })).rejects.toThrow();
+    const unsupported = { ok: false, reason: 'That file type is not supported.' };
+    expect(await attachCreative({ ...ATTACH, content_type: 'image/jpeg' })).toEqual(unsupported);
+    expect(await attachCreative({ ...ATTACH, content_type: 'application/pdf' })).toEqual(unsupported);
     expect(db.q).not.toHaveBeenCalled();
   });
 
   it('writes no row when the object is not in the bucket', async () => {
     bucket.exists.mockResolvedValueOnce({ data: false, error: null });
-    await expect(attachCreative(ATTACH)).rejects.toThrow('The upload did not finish');
+    expect(await attachCreative(ATTACH)).toEqual({
+      ok: false,
+      reason: 'The upload did not finish. Try again.',
+    });
+    expect(db.q).not.toHaveBeenCalled();
+  });
+
+  it('returns a reason for an unknown post and writes nothing', async () => {
+    db.qOne.mockResolvedValueOnce(null);
+    expect(await attachCreative(ATTACH)).toEqual({ ok: false, reason: 'That post could not be found.' });
+    expect(bucket.exists).not.toHaveBeenCalled();
     expect(db.q).not.toHaveBeenCalled();
   });
 
   it('inserts one supabase asset with the path and the post id', async () => {
-    await attachCreative(ATTACH);
+    expect(await attachCreative(ATTACH)).toEqual({ ok: true });
     expect(bucket.exists).toHaveBeenCalledWith(ATTACH.path);
     expect(db.q).toHaveBeenCalledTimes(1);
     const [sql, params] = db.q.mock.calls[0];

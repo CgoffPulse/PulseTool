@@ -119,6 +119,48 @@ describe('buildOverview', () => {
     expect(row.overdue).toBe(true);
   });
 
+  it('labels an unanswered link past expires_at as expired, with no outstanding days and no overdue flag', () => {
+    const [row] = buildOverview(
+      input({
+        links: [link({ created_at: THU.toISOString(), expires_at: FRI.toISOString() })],
+      }),
+      NEXT_WED,
+    );
+    expect(row.state).toBe('sent_for_review');
+    expect(row.linkExpired).toBe(true);
+    expect(row.businessDaysOutstanding).toBeNull();
+    expect(row.overdue).toBe(false);
+  });
+
+  it('leaves an unexpired outstanding link unchanged', () => {
+    const [row] = buildOverview(
+      input({ links: [link({ created_at: THU.toISOString(), expires_at: '2027-01-01T00:00:00.000Z' })] }),
+      NEXT_WED,
+    );
+    expect(row.linkExpired).toBe(false);
+    expect(row.businessDaysOutstanding).toBe(4);
+    expect(row.overdue).toBe(true);
+  });
+
+  it('does not call an answered link expired, and a draft is never expired', () => {
+    const verdict: ReviewVerdict = {
+      id: 'v1',
+      portal_token_id: 'l1',
+      verdict: 'approved',
+      responder_name: 'Pat',
+      note: null,
+      responded_at: FRI.toISOString(),
+    };
+    const [answered] = buildOverview(
+      input({ links: [link({ expires_at: FRI.toISOString() })], verdicts: [verdict] }),
+      NEXT_WED,
+    );
+    expect(answered.state).toBe('approved');
+    expect(answered.linkExpired).toBe(false);
+    const [draft] = buildOverview(input(), NEXT_WED);
+    expect(draft.linkExpired).toBe(false);
+  });
+
   it('does not flag across a weekend inside the window', () => {
     const [row] = buildOverview(
       input({ links: [link({ created_at: FRI.toISOString() })] }),

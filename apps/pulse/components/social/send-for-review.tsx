@@ -35,6 +35,8 @@ export function SendForReview({
   contacts: initialContacts,
   activeLinkId,
   activeLinkExpires,
+  activeLinkExpired,
+  activeLinkContactId,
   sameMaker,
   linearWarning,
 }: {
@@ -49,6 +51,10 @@ export function SendForReview({
   /** The newest non revoked link, when the client has not answered it yet. */
   activeLinkId: string | null;
   activeLinkExpires: string | null;
+  /** The active link is unanswered and past its expiry. */
+  activeLinkExpired: boolean;
+  /** Who the active link was sent to, so a resend goes to the same person. */
+  activeLinkContactId: string | null;
   /** The signed in person is also the one who built the calendar. */
   sameMaker: boolean;
   /** Why the last Linear comment failed, or null when it did not. */
@@ -68,11 +74,16 @@ export function SendForReview({
     setMessage(null);
     startTransition(async () => {
       try {
-        const c = await createClientContact({
+        const res = await createClientContact({
           client_id: clientId,
           name: newName,
           email: newEmail,
         });
+        if (!res.ok) {
+          setMessage(res.reason);
+          return;
+        }
+        const c = res.contact;
         setContacts(prev => [...prev, c]);
         setContactId(c.id);
         setNewName('');
@@ -108,14 +119,47 @@ export function SendForReview({
     setMessage(null);
     startTransition(async () => {
       try {
-        await revokeReviewLink({
+        const res = await revokeReviewLink({
           link_id: activeLinkId,
+          month_id: monthId,
           client_slug: clientSlug,
           month_slug: monthSlug,
         });
-        setReviewUrl(null);
+        if (res.ok) setReviewUrl(null);
+        else setMessage(res.reason);
       } catch {
         setMessage('Could not revoke that link.');
+      }
+    });
+  };
+
+  const revokeAndResend = () => {
+    if (!activeLinkId) return;
+    const sendTo = activeLinkContactId ?? contactId;
+    setMessage(null);
+    setCopied(false);
+    startTransition(async () => {
+      try {
+        const revoked = await revokeReviewLink({
+          link_id: activeLinkId,
+          month_id: monthId,
+          client_slug: clientSlug,
+          month_slug: monthSlug,
+        });
+        if (!revoked.ok) {
+          setMessage(revoked.reason);
+          return;
+        }
+        const sent = await sendForReview({
+          month_id: monthId,
+          client_user_id: sendTo,
+          client_slug: clientSlug,
+          month_slug: monthSlug,
+        });
+        if (sent.ok) setReviewUrl(sent.reviewUrl);
+        else setMessage(`The old link was revoked, but the new one was not sent. ${sent.reason}`);
+      } catch {
+        setMessage('Could not send this calendar for review. Check its state and try again.');
       }
     });
   };
@@ -166,9 +210,23 @@ export function SendForReview({
         </p>
       ) : null}
 
-      {refusal && !reviewUrl ? <p className="mt-3 text-sm text-charcoal/70">{refusal}</p> : null}
+      {refusal && !reviewUrl && !activeLinkExpired ? (
+        <p className="mt-3 text-sm text-charcoal/70">{refusal}</p>
+      ) : null}
 
-      {state === 'sent_for_review' && activeLinkId ? (
+      {state === 'sent_for_review' && activeLinkId && activeLinkExpired && !reviewUrl ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-charcoal/70">
+          <span>
+            This link expired
+            {activeLinkExpires ? ` on ${new Date(activeLinkExpires).toLocaleDateString()}` : ''}.
+          </span>
+          <button type="button" onClick={revokeAndResend} disabled={pending} className={primary}>
+            Revoke and send again
+          </button>
+        </div>
+      ) : null}
+
+      {state === 'sent_for_review' && activeLinkId && !activeLinkExpired ? (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-charcoal/70">
           {activeLinkExpires ? (
             <span>Link expires {new Date(activeLinkExpires).toLocaleDateString()}.</span>

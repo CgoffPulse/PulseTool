@@ -27,8 +27,11 @@ export interface OverviewRow {
   posted: number;
   /** Set only while the calendar waits on the client. */
   sentAt: string | null;
+  /** Null while the link is expired: an expired link no longer ages. */
   businessDaysOutstanding: number | null;
   overdue: boolean;
+  /** The calendar is unanswered and its newest link is past `expires_at`. */
+  linkExpired: boolean;
 }
 
 /** Whole business days after `from`, up to and including `to`. Never negative. */
@@ -99,7 +102,9 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
       if (!current && !waiting) continue;
 
       const counts = countsByMonth.get(month.id) ?? { posts: 0, posted: 0 };
-      const outstanding = waiting && link ? businessDaysBetween(parseISO(link.created_at), today) : null;
+      const linkExpired = waiting && link !== null && Date.parse(link.expires_at) <= today.getTime();
+      const outstanding =
+        waiting && link && !linkExpired ? businessDaysBetween(parseISO(link.created_at), today) : null;
 
       rows.push({
         clientName: client.name,
@@ -114,6 +119,7 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
         sentAt: waiting && link ? link.created_at : null,
         businessDaysOutstanding: outstanding,
         overdue: outstanding !== null && outstanding > REVIEW_WINDOW_BUSINESS_DAYS,
+        linkExpired,
       });
     }
 
@@ -131,6 +137,7 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
         sentAt: null,
         businessDaysOutstanding: null,
         overdue: false,
+        linkExpired: false,
       });
     }
   }

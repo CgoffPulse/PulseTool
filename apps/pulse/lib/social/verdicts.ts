@@ -11,8 +11,8 @@ export const UNKNOWN_VERDICT_MESSAGE = 'Please choose Approve or Request changes
 
 export const MAX_NAME_LENGTH = 200;
 export const MAX_NOTE_LENGTH = 5000;
-const NAME_TOO_LONG_MESSAGE = `Please keep your name under ${MAX_NAME_LENGTH} characters.`;
-const NOTE_TOO_LONG_MESSAGE = `Please keep your note under ${MAX_NOTE_LENGTH} characters.`;
+const NAME_TOO_LONG_MESSAGE = `Please keep your name to ${MAX_NAME_LENGTH} characters or fewer.`;
+const NOTE_TOO_LONG_MESSAGE = `Please keep your note to ${MAX_NOTE_LENGTH} characters or fewer.`;
 
 const VERDICTS: readonly Verdict[] = ['approved', 'changes_requested'];
 
