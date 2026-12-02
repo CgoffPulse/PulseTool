@@ -1,5 +1,8 @@
+import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { exportedActions, isServerActionModule, moduleGraph } from './action-graph';
+import { APP_ROOT, exportedActions, isServerActionModule, moduleGraph } from './action-graph';
 
 /**
  * Next.js runs a server action owned by the requested page's module graph
@@ -26,8 +29,40 @@ function serverActions(entries: string[]) {
   return out;
 }
 
+/** Files in the graph of `entries` whose module carries `'use server'`. */
+function actionModules(entries: string[]): string[] {
+  return [...moduleGraph(entries)]
+    .filter(([, src]) => isServerActionModule(src))
+    .map(([file]) => file)
+    .sort();
+}
+
+/**
+ * The export scanner only sees `export async function`. Pinning a module
+ * whole means every `export` keyword in it must be one of those, so an
+ * `export { a, b }` or `export const` form fails here instead of slipping by.
+ */
+function exportCounts(file: string): { exports: number; asyncFunctions: number } {
+  const src = moduleGraph([file]).get(file) as string;
+  return {
+    exports: (src.match(/\bexport\b/g) ?? []).length,
+    asyncFunctions: exportedActions(src).length,
+  };
+}
+
+const AUTH_ACTIONS = 'app/auth/actions.ts';
+
 describe('server actions reachable from the root layout', () => {
   const actions = serverActions(ROOT_ENTRIES);
+
+  // Pinned per module, not per exported name, like the review page below.
+  it('come from exactly one module: the auth actions', () => {
+    expect(actionModules(ROOT_ENTRIES)).toEqual([AUTH_ACTIONS]);
+  });
+
+  it('the auth actions module exports only async functions', () => {
+    expect(exportCounts(AUTH_ACTIONS)).toEqual({ exports: 2, asyncFunctions: 2 });
+  });
 
   it('are exactly the known set', () => {
     expect(actions.map((a) => a.id).sort()).toEqual([
@@ -45,24 +80,57 @@ describe('server actions reachable from the root layout', () => {
   });
 });
 
+describe('the public sign-in page', () => {
+  const entries = ['app/sign-in/page.tsx'];
+
+  it('reaches exactly one module holding server actions: the auth actions', () => {
+    expect(actionModules(entries)).toEqual([AUTH_ACTIONS]);
+  });
+
+  it('exposes only the two anonymous-safe actions', () => {
+    expect(serverActions(entries).map((a) => a.id).sort()).toEqual([...ANONYMOUS_OK].sort());
+  });
+});
+
 const VERDICT_ACTION_MODULE = 'lib/social/review-verdict-action.ts';
 
-describe('the public review page', () => {
-  const graph = moduleGraph(['app/review/[token]/page.tsx', 'app/review/error.tsx']);
+/**
+ * Every file Next.js treats as a route root under `/review`. A new layout,
+ * template, loading, not-found, default or route file joins the public
+ * graph, so the pins below must see it.
+ */
+const REVIEW_ROOT_GLOB = 'app/review/**/{page,layout,template,loading,not-found,error,default,route}.{ts,tsx}';
+
+function reviewRoots(cwd = APP_ROOT): string[] {
+  return globSync(REVIEW_ROOT_GLOB, { cwd }).sort();
+}
+
+describe('the public review routes', () => {
+  const roots = reviewRoots();
+  const graph = moduleGraph(roots);
+
+  // A new route file under app/review changes this list, which forces a
+  // reviewer to look at what that file reaches before updating it.
+  it('are exactly the known route files', () => {
+    expect(roots).toEqual([
+      'app/review/[token]/archive/page.tsx',
+      'app/review/[token]/page.tsx',
+      'app/review/error.tsx',
+    ]);
+  });
 
   // Checked per module, not per exported name: the export scanner misses
   // `export { a, b }` and `export const` forms, so a module is pinned whole.
-  it('reaches exactly one module holding server actions: the verdict action', () => {
-    const owners = [...graph].filter(([, src]) => isServerActionModule(src)).map(([file]) => file);
-    expect(owners).toEqual([VERDICT_ACTION_MODULE]);
+  it('reach exactly one module holding server actions: the verdict action', () => {
+    expect(actionModules(roots)).toEqual([VERDICT_ACTION_MODULE]);
   });
 
-  it('exposes exactly submitReviewVerdict', () => {
-    const ids = serverActions(['app/review/[token]/page.tsx', 'app/review/error.tsx']).map((a) => a.id);
+  it('expose exactly submitReviewVerdict', () => {
+    const ids = serverActions(roots).map((a) => a.id);
     expect(ids).toEqual([`${VERDICT_ACTION_MODULE}#submitReviewVerdict`]);
     // No other export of any form: one `export` keyword in the whole module.
+    expect(exportCounts(VERDICT_ACTION_MODULE)).toEqual({ exports: 1, asyncFunctions: 1 });
     const src = graph.get(VERDICT_ACTION_MODULE) as string;
-    expect(src.match(/\bexport\b/g)).toEqual(['export']);
     expect(src).toMatch(/^export async function submitReviewVerdict\(/m);
   });
 
@@ -70,15 +138,11 @@ describe('the public review page', () => {
     const actionGraph = moduleGraph([VERDICT_ACTION_MODULE]);
     expect([...actionGraph.keys()]).not.toContain('lib/social/review-actions.ts');
     expect([...actionGraph.keys()]).not.toContain('lib/session.ts');
-    const owners = [...actionGraph].filter(([, src]) => isServerActionModule(src)).map(([file]) => file);
-    expect(owners).toEqual([VERDICT_ACTION_MODULE]);
+    expect(actionModules([VERDICT_ACTION_MODULE])).toEqual([VERDICT_ACTION_MODULE]);
   });
 
   it('archive imports no module holding server actions', () => {
-    const owners = [...moduleGraph(['app/review/[token]/archive/page.tsx'])]
-      .filter(([, src]) => isServerActionModule(src))
-      .map(([file]) => file);
-    expect(owners).toEqual([]);
+    expect(actionModules(['app/review/[token]/archive/page.tsx'])).toEqual([]);
   });
 
   it('error boundary imports only pure modules', () => {
@@ -90,7 +154,7 @@ describe('the public review page', () => {
     ]);
   });
 
-  it('imports no internal chrome, archive included', () => {
+  it('import no internal chrome', () => {
     const chrome = [
       'components/shell.tsx',
       'components/top-bar.tsx',
@@ -98,8 +162,42 @@ describe('the public review page', () => {
       'components/quick-task-form.tsx',
       'components/health-footer.tsx',
     ];
-    const all = [...graph.keys(), ...moduleGraph(['app/review/[token]/archive/page.tsx']).keys()];
-    expect(all.filter((f) => chrome.includes(f))).toEqual([]);
+    expect([...graph.keys()].filter((f) => chrome.includes(f))).toEqual([]);
+  });
+});
+
+describe('reviewRoots', () => {
+  it('picks up every kind of route file at any depth, and nothing else', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-roots-'));
+    try {
+      const files = [
+        'app/review/layout.tsx',
+        'app/review/template.tsx',
+        'app/review/loading.tsx',
+        'app/review/not-found.tsx',
+        'app/review/default.tsx',
+        'app/review/[token]/route.ts',
+        'app/review/[token]/nested/page.tsx',
+        'app/review/_helper.tsx',
+        'app/review/[token]/verdict-form.tsx',
+        'app/other/page.tsx',
+      ];
+      for (const f of files) {
+        mkdirSync(join(dir, dirname(f)), { recursive: true });
+        writeFileSync(join(dir, f), '');
+      }
+      expect(reviewRoots(dir)).toEqual([
+        'app/review/[token]/nested/page.tsx',
+        'app/review/[token]/route.ts',
+        'app/review/default.tsx',
+        'app/review/layout.tsx',
+        'app/review/loading.tsx',
+        'app/review/not-found.tsx',
+        'app/review/template.tsx',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
