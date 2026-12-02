@@ -1,6 +1,15 @@
 import { q, qOne } from '@/lib/db';
 import { hashToken, isWellFormedToken } from './tokens';
-import type { CalendarSnapshot, ClientContact, ReviewLink, ReviewVerdict } from './types';
+import type {
+  CalendarSnapshot,
+  ClientContact,
+  MonthRow,
+  Post,
+  PostPlatform,
+  ReviewLink,
+  ReviewVerdict,
+} from './types';
+import type { OverviewInput } from './overview';
 
 // Neither `token` nor `token_hash` is ever selected here. They must not reach a component.
 const LINK_COLUMNS = `id, client_user_id, artifact_id, snapshot, minted_by, built_by,
@@ -201,4 +210,70 @@ export async function listApprovedCalendarsForContact(client_user_id: string): P
     client_user_id,
   ]);
   return rows.map((r) => ({ snapshot: r.snapshot, approvedAt: iso(r.responded_at) as string }));
+}
+
+/**
+ * Everything the calendars overview needs, in six queries however many clients
+ * and calendars there are. Months are loaded for content clients only; posts,
+ * links and verdicts follow from those month ids.
+ */
+export async function listOverviewInput(): Promise<OverviewInput> {
+  const clients = await q<OverviewInput['clients'][number]>(
+    `select id, name, slug, service_lines
+       from public.clients
+      where archived = false and 'content' = any(service_lines)
+      order by lower(name)`,
+  );
+  const clientIds = clients.map((c) => c.id);
+  if (clientIds.length === 0) {
+    return { clients, months: [], posts: [], platforms: [], links: [], verdicts: [] };
+  }
+
+  const months = await q<MonthRow>(
+    `select id, client_id, month::text as month, cadence_override, status, kind, name,
+            range_start::text as range_start, range_end::text as range_end,
+            anchor_date::text as anchor_date, sent_at::text as sent_at, built_by, review_due_day, linear_warning
+       from public.months
+      where client_id = any($1)
+      order by month`,
+    [clientIds],
+  );
+  const monthIds = months.map((m) => m.id);
+
+  const [posts, linkRows] = await Promise.all([
+    q<Post>(
+      `select id, month_id, post_date::text as post_date, post_time, platform, pillar, content_type,
+              description, shoot_id, status, asset_ready, asset_url, owner_person_id, sort_index
+         from public.posts
+        where month_id = any($1)`,
+      [monthIds],
+    ),
+    q<LinkRow>(
+      `select ${LINK_COLUMNS}
+         from command.portal_tokens
+        where purpose = 'approval'
+          and artifact_kind = 'calendar'
+          and artifact_id = any($1)
+          and revoked_at is null`,
+      [monthIds],
+    ),
+  ]);
+  const links = linkRows.map(toReviewLink);
+
+  const [platforms, verdictRows] = await Promise.all([
+    q<PostPlatform>(
+      `select id, post_id, platform, posted_at::text as posted_at
+         from public.post_platforms
+        where post_id = any($1)`,
+      [posts.map((p) => p.id)],
+    ),
+    q<VerdictRow>(
+      `select id, portal_token_id, verdict, responder_name, note, responded_at
+         from command.review_verdicts
+        where portal_token_id = any($1)`,
+      [links.map((l) => l.id)],
+    ),
+  ]);
+
+  return { clients, months, posts, platforms, links, verdicts: verdictRows.map(toReviewVerdict) };
 }

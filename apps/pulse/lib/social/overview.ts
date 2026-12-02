@@ -1,0 +1,158 @@
+import { differenceInBusinessDays, format, parseISO, startOfMonth } from 'date-fns';
+import { calendarLabel, calendarState, type CalendarState } from './review';
+import { postedCounts } from './platforms';
+import type { CalendarKind, MonthRow, Post, PostPlatform, ReviewLink, ReviewVerdict } from './types';
+
+export const REVIEW_WINDOW_BUSINESS_DAYS = 3;
+
+export interface OverviewInput {
+  clients: Array<{ id: string; name: string; slug: string; service_lines: string[] }>;
+  months: MonthRow[];
+  posts: Post[];
+  platforms: PostPlatform[];
+  links: ReviewLink[];
+  verdicts: ReviewVerdict[];
+}
+
+export interface OverviewRow {
+  clientName: string;
+  clientSlug: string;
+  /** Empty for a client with no calendar row yet this month. */
+  monthId: string;
+  kind: CalendarKind;
+  /** yyyy-mm, the month page segment. */
+  monthSlug: string;
+  calendarLabel: string;
+  state: CalendarState;
+  posts: number;
+  posted: number;
+  /** Set only while the calendar waits on the client. */
+  sentAt: string | null;
+  businessDaysOutstanding: number | null;
+  overdue: boolean;
+}
+
+/** Whole business days after `from`, up to and including `to`. Never negative. */
+export function businessDaysBetween(from: Date, to: Date): number {
+  return Math.max(0, differenceInBusinessDays(to, from));
+}
+
+export function calendarHref(row: Pick<OverviewRow, 'clientSlug' | 'kind' | 'monthId' | 'monthSlug'>): string {
+  return row.kind === 'campaign'
+    ? `/clients/${row.clientSlug}/campaigns/${row.monthId}/calendar`
+    : `/clients/${row.clientSlug}/months/${row.monthSlug}/calendar`;
+}
+
+function newestByCreated(links: ReviewLink[]): ReviewLink | null {
+  let best: ReviewLink | null = null;
+  for (const l of links) {
+    if (l.revoked_at) continue;
+    if (!best || Date.parse(l.created_at) > Date.parse(best.created_at)) best = l;
+  }
+  return best;
+}
+
+function group<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const it of items) {
+    const k = key(it);
+    const list = out.get(k);
+    if (list) list.push(it);
+    else out.set(k, [it]);
+  }
+  return out;
+}
+
+/** Pure: every date comes from `today`. */
+export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] {
+  const thisMonth = format(startOfMonth(today), 'yyyy-MM-dd');
+  const thisMonthSlug = thisMonth.slice(0, 7);
+  const todayIso = format(today, 'yyyy-MM-dd');
+
+  const clients = input.clients.filter((c) => c.service_lines.includes('content'));
+  const linksByMonth = group(input.links, (l) => l.artifact_id);
+  const postsByMonth = group(input.posts, (p) => p.month_id);
+  const platformsByPost = group(input.platforms, (p) => p.post_id);
+  const verdictByLink = new Map<string, ReviewVerdict>();
+  for (const v of input.verdicts) {
+    const cur = verdictByLink.get(v.portal_token_id);
+    if (!cur || Date.parse(v.responded_at) > Date.parse(cur.responded_at)) {
+      verdictByLink.set(v.portal_token_id, v);
+    }
+  }
+
+  const rows: OverviewRow[] = [];
+
+  for (const client of clients) {
+    let hasThisMonth = false;
+    for (const month of input.months.filter((m) => m.client_id === client.id)) {
+      const link = newestByCreated(linksByMonth.get(month.id) ?? []);
+      const verdict = link ? (verdictByLink.get(link.id) ?? null) : null;
+      const state = calendarState(link, verdict);
+      const waiting = state === 'sent_for_review';
+
+      if (month.kind === 'monthly' && month.month === thisMonth) hasThisMonth = true;
+
+      const current =
+        month.kind === 'campaign'
+          ? month.range_end === null || month.range_end >= todayIso
+          : month.month >= thisMonth;
+      // A late answer from the past must stay visible until it arrives.
+      if (!current && !waiting) continue;
+
+      const monthPosts = postsByMonth.get(month.id) ?? [];
+      const monthPlatforms = monthPosts.flatMap((p) => platformsByPost.get(p.id) ?? []);
+      const counts = postedCounts(monthPosts, monthPlatforms);
+      const outstanding = waiting && link ? businessDaysBetween(parseISO(link.created_at), today) : null;
+
+      rows.push({
+        clientName: client.name,
+        clientSlug: client.slug,
+        monthId: month.id,
+        kind: month.kind,
+        monthSlug: month.month.slice(0, 7),
+        calendarLabel: calendarLabel(month),
+        state,
+        posts: counts.posts,
+        posted: counts.posted,
+        sentAt: waiting && link ? link.created_at : null,
+        businessDaysOutstanding: outstanding,
+        overdue: outstanding !== null && outstanding > REVIEW_WINDOW_BUSINESS_DAYS,
+      });
+    }
+
+    if (!hasThisMonth) {
+      rows.push({
+        clientName: client.name,
+        clientSlug: client.slug,
+        monthId: '',
+        kind: 'monthly',
+        monthSlug: thisMonthSlug,
+        calendarLabel: format(parseISO(thisMonth), 'MMMM yyyy'),
+        state: 'draft',
+        posts: 0,
+        posted: 0,
+        sentAt: null,
+        businessDaysOutstanding: null,
+        overdue: false,
+      });
+    }
+  }
+
+  return rows.sort((a, b) => {
+    const aw = a.businessDaysOutstanding !== null;
+    const bw = b.businessDaysOutstanding !== null;
+    if (aw !== bw) return aw ? -1 : 1;
+    if (aw && bw) {
+      const d = (b.businessDaysOutstanding as number) - (a.businessDaysOutstanding as number);
+      if (d !== 0) return d;
+      const t = Date.parse(a.sentAt as string) - Date.parse(b.sentAt as string);
+      if (t !== 0) return t;
+    }
+    return (
+      a.clientName.localeCompare(b.clientName) ||
+      a.monthSlug.localeCompare(b.monthSlug) ||
+      a.calendarLabel.localeCompare(b.calendarLabel)
+    );
+  });
+}

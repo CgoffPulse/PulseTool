@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest';
+import {
+  REVIEW_WINDOW_BUSINESS_DAYS,
+  buildOverview,
+  businessDaysBetween,
+  calendarHref,
+  type OverviewInput,
+} from './overview';
+import type { MonthRow, Post, PostPlatform, ReviewLink, ReviewVerdict } from './types';
+
+// 2026-12-03 is a Thursday. Fri 4, Mon 7, Tue 8, Wed 9.
+const THU = new Date(2026, 11, 3, 10, 0, 0);
+const FRI = new Date(2026, 11, 4, 10, 0, 0);
+const MON = new Date(2026, 11, 7, 10, 0, 0);
+const NEXT_WED = new Date(2026, 11, 9, 10, 0, 0);
+
+function month(over: Partial<MonthRow> = {}): MonthRow {
+  return {
+    id: 'm1',
+    client_id: 'c1',
+    month: '2026-12-01',
+    cadence_override: null,
+    status: 'draft',
+    kind: 'monthly',
+    name: null,
+    range_start: null,
+    range_end: null,
+    anchor_date: null,
+    sent_at: null,
+    built_by: null,
+    review_due_day: 20,
+    linear_warning: null,
+    ...over,
+  };
+}
+
+function link(over: Partial<ReviewLink> = {}): ReviewLink {
+  return {
+    id: 'l1',
+    client_user_id: 'u1',
+    artifact_id: 'm1',
+    snapshot: {} as ReviewLink['snapshot'],
+    minted_by: 'p1',
+    built_by: null,
+    expires_at: '2027-01-01T00:00:00.000Z',
+    consumed_at: null,
+    revoked_at: null,
+    created_at: THU.toISOString(),
+    ...over,
+  };
+}
+
+function post(id: string, month_id = 'm1'): Post {
+  return {
+    id,
+    month_id,
+    post_date: '2026-12-10',
+    post_time: null,
+    platform: null,
+    pillar: null,
+    content_type: 'photo',
+    description: null,
+    shoot_id: null,
+    status: 'planned',
+    asset_ready: false,
+    asset_url: null,
+    owner_person_id: null,
+    sort_index: 0,
+  };
+}
+
+function input(over: Partial<OverviewInput> = {}): OverviewInput {
+  return {
+    clients: [{ id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] }],
+    months: [month()],
+    posts: [],
+    platforms: [],
+    links: [],
+    verdicts: [],
+    ...over,
+  };
+}
+
+describe('businessDaysBetween', () => {
+  it('counts Friday to Monday as one business day', () => {
+    expect(businessDaysBetween(FRI, MON)).toBe(1);
+  });
+  it('counts Thursday to the next Wednesday as four', () => {
+    expect(businessDaysBetween(THU, NEXT_WED)).toBe(4);
+  });
+});
+
+describe('buildOverview', () => {
+  it('includes only clients whose service_lines contain content', () => {
+    const rows = buildOverview(
+      input({
+        clients: [
+          { id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content', 'web'] },
+          { id: 'c2', name: 'Beta', slug: 'beta', service_lines: ['web'] },
+        ],
+        months: [month(), month({ id: 'm2', client_id: 'c2' })],
+      }),
+      MON,
+    );
+    expect(rows.map((r) => r.clientSlug)).toEqual(['alpha']);
+  });
+
+  it('lists calendars waiting on a client first, longest outstanding at the top', () => {
+    const rows = buildOverview(
+      input({
+        clients: [
+          { id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] },
+          { id: 'c2', name: 'Beta', slug: 'beta', service_lines: ['content'] },
+          { id: 'c3', name: 'Gamma', slug: 'gamma', service_lines: ['content'] },
+        ],
+        months: [
+          month({ id: 'm1', client_id: 'c1' }),
+          month({ id: 'm2', client_id: 'c2' }),
+          month({ id: 'm3', client_id: 'c3' }),
+        ],
+        links: [
+          link({ id: 'l2', artifact_id: 'm2', created_at: FRI.toISOString() }),
+          link({ id: 'l3', artifact_id: 'm3', created_at: THU.toISOString() }),
+        ],
+      }),
+      NEXT_WED,
+    );
+    expect(rows.map((r) => r.clientSlug)).toEqual(['gamma', 'beta', 'alpha']);
+    expect(rows.map((r) => r.state)).toEqual(['sent_for_review', 'sent_for_review', 'draft']);
+  });
+
+  it('flags overdue past three business days', () => {
+    const [row] = buildOverview(
+      input({ links: [link({ created_at: THU.toISOString() })] }),
+      NEXT_WED,
+    );
+    expect(REVIEW_WINDOW_BUSINESS_DAYS).toBe(3);
+    expect(row.businessDaysOutstanding).toBe(4);
+    expect(row.overdue).toBe(true);
+  });
+
+  it('does not flag across a weekend inside the window', () => {
+    const [row] = buildOverview(
+      input({ links: [link({ created_at: FRI.toISOString() })] }),
+      MON,
+    );
+    expect(row.businessDaysOutstanding).toBe(1);
+    expect(row.overdue).toBe(false);
+  });
+
+  it('has null outstanding when never sent or already answered', () => {
+    const verdict: ReviewVerdict = {
+      id: 'v1',
+      portal_token_id: 'l2',
+      verdict: 'approved',
+      responder_name: 'Pat',
+      note: null,
+      responded_at: FRI.toISOString(),
+    };
+    const rows = buildOverview(
+      input({
+        clients: [
+          { id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] },
+          { id: 'c2', name: 'Beta', slug: 'beta', service_lines: ['content'] },
+        ],
+        months: [month({ id: 'm1', client_id: 'c1' }), month({ id: 'm2', client_id: 'c2' })],
+        links: [link({ id: 'l2', artifact_id: 'm2', created_at: THU.toISOString() })],
+        verdicts: [verdict],
+      }),
+      NEXT_WED,
+    );
+    const alpha = rows.find((r) => r.clientSlug === 'alpha')!;
+    const beta = rows.find((r) => r.clientSlug === 'beta')!;
+    expect(alpha.state).toBe('draft');
+    expect(alpha.businessDaysOutstanding).toBeNull();
+    expect(alpha.overdue).toBe(false);
+    expect(beta.state).toBe('approved');
+    expect(beta.businessDaysOutstanding).toBeNull();
+    expect(beta.overdue).toBe(false);
+  });
+
+  it('counts posts, not platform rows', () => {
+    const platforms: PostPlatform[] = [
+      { id: 'a', post_id: 'p1', platform: 'instagram', posted_at: FRI.toISOString() },
+      { id: 'b', post_id: 'p1', platform: 'facebook', posted_at: FRI.toISOString() },
+      { id: 'c', post_id: 'p2', platform: 'instagram', posted_at: null },
+    ];
+    const [row] = buildOverview(
+      input({ posts: [post('p1'), post('p2'), post('p3', 'other')], platforms }),
+      MON,
+    );
+    expect(row.posts).toBe(2);
+    expect(row.posted).toBe(1);
+  });
+
+  it('gives a content client with no calendar this month one draft row with zero posts', () => {
+    const rows = buildOverview(input({ months: [] }), MON);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      clientSlug: 'alpha',
+      state: 'draft',
+      posts: 0,
+      posted: 0,
+      monthSlug: '2026-12',
+      monthId: '',
+    });
+  });
+
+  it('hides past months unless still waiting on the client', () => {
+    const rows = buildOverview(
+      input({
+        months: [
+          month({ id: 'old1', month: '2026-09-01' }),
+          month({ id: 'old2', month: '2026-10-01' }),
+          month({ id: 'cur', month: '2026-12-01' }),
+        ],
+        links: [link({ id: 'lo', artifact_id: 'old2', created_at: THU.toISOString() })],
+      }),
+      MON,
+    );
+    expect(rows.map((r) => r.monthId)).toEqual(['old2', 'cur']);
+  });
+
+  it('uses the newest non revoked link for state', () => {
+    const [row] = buildOverview(
+      input({
+        links: [
+          link({ id: 'l1', created_at: THU.toISOString() }),
+          link({ id: 'l2', created_at: FRI.toISOString() }),
+          link({ id: 'l3', created_at: MON.toISOString(), revoked_at: MON.toISOString() }),
+        ],
+      }),
+      NEXT_WED,
+    );
+    expect(row.businessDaysOutstanding).toBe(3);
+  });
+});
+
+describe('calendarHref', () => {
+  it('sends a monthly calendar to its month page', () => {
+    const [row] = buildOverview(input(), MON);
+    expect(calendarHref(row)).toBe('/clients/alpha/months/2026-12/calendar');
+  });
+  it('sends a campaign calendar to its campaign page', () => {
+    const [row] = buildOverview(
+      input({
+        months: [
+          month({
+            id: 'camp-1',
+            kind: 'campaign',
+            name: 'Spring push',
+            range_start: '2026-12-01',
+            range_end: '2026-12-31',
+          }),
+        ],
+        links: [link({ artifact_id: 'camp-1' })],
+      }),
+      MON,
+    );
+    expect(row.kind).toBe('campaign');
+    expect(calendarHref(row)).toBe('/clients/alpha/campaigns/camp-1/calendar');
+  });
+});

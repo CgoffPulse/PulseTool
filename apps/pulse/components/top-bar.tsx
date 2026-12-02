@@ -48,7 +48,7 @@ const PRIMARY_NAV: Array<{
     href: '/calendar',
     label: 'Calendar',
     icon: <CalendarDays size={14} />,
-    matcher: p => p.startsWith('/calendar'),
+    matcher: p => p === '/calendar' || p.startsWith('/calendar/'),
   },
   {
     href: '/people',
@@ -87,12 +87,14 @@ const SECONDARY: SecondarySection[] = [
     icon: <Megaphone size={14} />,
     rootMatcher: p =>
       p.startsWith('/workbench') ||
+      p.startsWith('/calendars') ||
       p.startsWith('/notifications') ||
       p.startsWith('/holidays') ||
       p.startsWith('/shoot-templates') ||
       p.startsWith('/admin'),
     items: [
       { href: '/workbench', label: 'Content workbench' },
+      { href: '/calendars', label: 'Calendars' },
       { href: '/notifications', label: 'Notifications' },
       { href: '/holidays', label: 'Holidays' },
       { href: '/shoot-templates', label: 'Shoot templates' },
