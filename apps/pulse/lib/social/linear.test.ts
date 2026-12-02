@@ -189,6 +189,72 @@ describe('postLinearComment', () => {
   });
 });
 
+describe('postLinearComment issue matching', () => {
+  /** Run one match against `titles` (newest last) and return the issue commented on, or the refusal. */
+  async function pick(calendarLabel: string, titles: string[]) {
+    fetchMock
+      .mockResolvedValueOnce(json(TEAMS))
+      .mockResolvedValueOnce(
+        json(issuesOf(titles.map((title, i) => ({ id: `i${i}`, title, updatedAt: new Date(Date.UTC(2026, 10, i + 1)).toISOString() })))),
+      )
+      .mockResolvedValueOnce(json(OK_COMMENT));
+    const r = await postLinearComment({ ...INPUT, calendarLabel });
+    if (!r.ok) return r;
+    return JSON.parse(fetchMock.mock.calls[2][1].body).variables.input.issueId as string;
+  }
+
+  it('prefers a title with the calendar year over a newer one with no year', async () => {
+    expect(await pick('December 2026', ['December 2026 approval', 'December approval'])).toBe('i0');
+  });
+
+  it('falls back to a title with no year when none has the calendar year', async () => {
+    expect(await pick('December 2026', ['December approval', 'December 2025 approval'])).toBe('i0');
+  });
+
+  it('never picks a title with a different year', async () => {
+    expect(await pick('December 2026', ['December 2025 approval', 'December 2027 approval'])).toEqual({
+      ok: false,
+      reason: 'No open approval issue for December 2026 in the Michelle Brock Linear team.',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the year range of a campaign that crosses into a new year', async () => {
+    const label = 'Winter Push, Dec 20, 2026 to Jan 5, 2027';
+    expect(await pick(label, ['Winter Push 2027 approval', 'Winter Push 2025 approval'])).toBe('i0');
+  });
+
+  it('counts a year written into the campaign name', async () => {
+    expect(await pick('Holiday 2025 Recap, Jan 2 to Jan 9, 2026', ['Holiday 2025 Recap approval'])).toBe('i0');
+  });
+
+  it('matches the month on word boundaries: May is not maybe', async () => {
+    expect(await pick('May 2026', ['May approval', 'Maybe approval'])).toBe('i0');
+  });
+
+  it('refuses when only a longer word contains the month', async () => {
+    expect(await pick('May 2026', ['Maybe approval', 'Mayhem approval'])).toEqual({
+      ok: false,
+      reason: 'No open approval issue for May 2026 in the Michelle Brock Linear team.',
+    });
+  });
+
+  it('matches a campaign name on word boundaries too', async () => {
+    expect(await pick('Push, Mar 1 to Mar 31, 2026', ['Push approval', 'Pushover approval'])).toBe('i0');
+  });
+
+  it('refuses with a reason and makes no request when the label has no month or campaign name', async () => {
+    for (const label of ['', '   ', ', Mar 1 to Mar 31, 2026']) {
+      fetchMock.mockReset();
+      expect(await postLinearComment({ ...INPUT, calendarLabel: label })).toEqual({
+        ok: false,
+        reason: 'This calendar has no month or campaign name to match a Linear issue on.',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('commentAndRecord', () => {
   beforeEach(() => {
     db.q.mockReset();

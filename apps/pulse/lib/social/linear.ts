@@ -122,14 +122,48 @@ async function gql<T>(key: string, query: string, variables: Record<string, unkn
   return body.data;
 }
 
-const MONTHLY = /^([A-Za-z]+) \d{4}$/;
+const MONTHLY = /^([A-Za-z]+) (\d{4})$/;
 const CAMPAIGN_DATES = /,\s+[A-Za-z]{3} \d{1,2}(?:, \d{4})? to [A-Za-z]{3} \d{1,2}, \d{4}$/;
+const YEAR = /(?<![\p{L}\p{N}])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu;
 
-/** The word an issue title must contain: the month name, or the campaign name. */
-function matchTerm(calendarLabel: string): string {
-  const m = MONTHLY.exec(calendarLabel);
-  if (m) return m[1].toLowerCase();
-  return calendarLabel.replace(CAMPAIGN_DATES, '').trim().toLowerCase();
+interface MatchKey {
+  /** The month name or the campaign name, lowercased with single spaces. */
+  term: string;
+  /** Every year the calendar covers; empty when the label names none. */
+  years: Set<string>;
+}
+
+/** What an issue title must contain: the month or campaign name, and which years count. */
+export function matchKey(calendarLabel: string): MatchKey {
+  const label = calendarLabel.trim();
+  const m = MONTHLY.exec(label);
+  if (m) return { term: m[1].toLowerCase(), years: new Set([m[2]]) };
+  const dates = CAMPAIGN_DATES.exec(label);
+  const name = dates ? label.slice(0, dates.index) : label;
+  return {
+    term: name.replace(/\s+/g, ' ').trim().toLowerCase(),
+    // The date range's years, plus any year written into the campaign name.
+    years: new Set([...(dates?.[0].match(YEAR) ?? []), ...(name.match(YEAR) ?? [])]),
+  };
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * How well `title` fits: 2 when it names one of the calendar's years, 1 when it
+ * names no year, 0 when it does not fit. The term must stand as whole words, so
+ * "may" never matches "maybe", and a title naming any other year never fits.
+ */
+export function titleFit(title: string, key: MatchKey): 0 | 1 | 2 {
+  const t = title.toLowerCase();
+  if (!t.includes('approval')) return 0;
+  const term = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(key.term)}(?![\\p{L}\\p{N}])`, 'u');
+  if (!term.test(t)) return 0;
+  const years = t.match(YEAR) ?? [];
+  if (years.length === 0) return 1;
+  return years.every((y) => key.years.has(y)) ? 2 : 0;
 }
 
 export async function postLinearComment(input: {
@@ -139,6 +173,10 @@ export async function postLinearComment(input: {
 }): Promise<Result> {
   const key = process.env.LINEAR_API_KEY?.trim();
   if (!key) return { ok: false, reason: 'LINEAR_API_KEY is not set.' };
+  const wantedIssue = matchKey(input.calendarLabel);
+  if (!wantedIssue.term) {
+    return { ok: false, reason: 'This calendar has no month or campaign name to match a Linear issue on.' };
+  }
   try {
     const teams = await gql<{ teams: { nodes: Array<{ id: string; name: string }> } }>(
       key,
@@ -163,13 +201,11 @@ export async function postLinearComment(input: {
         },
       },
     );
-    const term = matchTerm(input.calendarLabel);
+    // Best fit first (the calendar's year, then no year), newest within a fit.
     const match = issues.issues.nodes
-      .filter((i) => {
-        const t = i.title.toLowerCase();
-        return t.includes('approval') && t.includes(term);
-      })
-      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+      .map((i) => ({ issue: i, fit: titleFit(i.title, wantedIssue) }))
+      .filter((c) => c.fit > 0)
+      .sort((a, b) => b.fit - a.fit || Date.parse(b.issue.updatedAt) - Date.parse(a.issue.updatedAt))[0]?.issue;
     if (!match) {
       return {
         ok: false,
