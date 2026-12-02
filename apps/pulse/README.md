@@ -23,7 +23,7 @@ From the repo root:
 
 ```
 pnpm dev                  # runs @pulse/pulse on :3000
-pnpm test                 # vitest, 57 tests
+pnpm test                 # vitest
 pnpm build                # builds every workspace
 ```
 
@@ -142,10 +142,13 @@ Every variable the app, its scripts and `packages/db/scripts` read. Never commit
 Internal auth is Google, restricted to `pulsecommunityagency.com`. Everything else redirects to `/sign-in`. The public paths are:
 
 - `/review/<token>` for client review links
+- `/sign-in` and `/auth/callback` for the sign in flow itself
 - `/api/cron/*`
 - `/api/webhooks/*`
 - `/api/health`
 - `/api/llm/run` and `/api/llm/structured`, each guarded by its own service token
+
+Every other route needs a signed in Pulse account, `/api` included. That covers `/api/monitor/*`, `/api/tasks`, `/api/projects`, `/api/approvals/*` and `/api/import/csv`, which were open before sign in landed: a caller outside the app now gets a redirect to `/sign-in` instead of a response.
 
 ## Production hostname
 
@@ -159,13 +162,16 @@ pnpm --filter @pulse/pulse seed:calendars
 
 The script creates or updates El Pueblito, Michelle Brock and Dough Nation Pizza with the `content` service line, adds one contact each (Agustin Olivarez, Michelle Brock, Larry Lundeen, no email), archives any Ozark Natural Steak Co client and backfills `post_platforms` from the legacy `posts.platform` column. It runs in one transaction and a second run changes nothing. It never renames an existing slug and prints anything that needs a hand fix.
 
+`--dry-run` runs the same transaction and prints the same report, then rolls everything back and ends with "Dry run, nothing written". It works with or without `--remote`.
+
 It prints the resolved target host and port first (never credentials) and refuses to run unless that host is `127.0.0.1` or `localhost`. A `PG_URL` with a `host`, `hostaddr` or `port` query parameter is always refused without `--remote`, because the driver lets those override the URL host. To seed a remote database, pass `--remote`:
 
 ```
+pnpm --filter @pulse/pulse seed:calendars -- --remote --dry-run
 pnpm --filter @pulse/pulse seed:calendars -- --remote
 ```
 
-Only do that with the owner's go.
+Run the dry run first and read its report. Only do the real run with the owner's go.
 
 ### Scale data (local only)
 
@@ -178,13 +184,25 @@ Creates 15 content clients (`Scale Client 01` to `15`) with two contacts, 24 mon
 
 ## Before first production use
 
-- [ ] Apply migrations `0018` to `0020` (with the owner's go)
+- [ ] Configure Google in production Supabase Auth: enable the Google provider with the Google OAuth client id and secret, set the Site URL to `https://calendar.pulsecommunityagency.com` and add `https://calendar.pulsecommunityagency.com/auth/callback` to the redirect allow list. The Google client's authorized redirect URI is the project's own `https://<project-ref>.supabase.co/auth/v1/callback`. Without this step nobody can sign in, because the local dev sign in fallback is off in production.
+- [ ] Apply migrations `0018` to `0021` (with the owner's go)
 - [ ] Create the private `creative` bucket with the 200 MiB limit and the allowed types
 - [ ] Set `SUPABASE_SERVICE_ROLE_KEY` (signing and uploads degrade without it)
+- [ ] Check Data API exposure. The app reads and writes tables only on the server, through `PG_URL` or the service role key, and both bypass RLS. So once `SUPABASE_SERVICE_ROLE_KEY` is set the steps below change nothing for the app. Without that key the server client falls back to the anon key, so do this after the step above:
+  - In production run the query below. It must return no rows. If it returns any, revoke those grants from `anon` and `authenticated` or enable RLS with no policies on those tables (which denies both roles everything).
+    ```sql
+    select grantee, table_schema, table_name, privilege_type
+      from information_schema.role_table_grants
+     where grantee in ('anon', 'authenticated')
+       and table_schema in ('public', 'command');
+    ```
+  - In the Supabase dashboard under API settings, confirm `command` is not in the exposed schemas list.
 - [ ] Set `CRON_SECRET` (without it the cron routes accept any request)
 - [ ] Set `NEXT_PUBLIC_APP_URL` to `https://calendar.pulsecommunityagency.com` and attach the domain
 - [ ] Set `LINEAR_API_KEY`
+- [ ] Tell anyone who calls `/api/monitor/*`, `/api/tasks`, `/api/projects`, `/api/approvals/*` or `/api/import/csv` from outside the app that those routes now redirect to sign in
 - [ ] Confirm `PG_URL` points at the intended database before `--remote`
+- [ ] Run the seed with `--remote --dry-run` and read the report
 - [ ] Run the seed with `--remote`
 
 ## Legacy directories
