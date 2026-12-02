@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({ q: vi.fn(), qOne: vi.fn() }));
 vi.mock('@/lib/db', () => db);
 
-import { resolveReviewToken } from './review-queries';
+import { getLatestAnsweredReviewLink, listApprovedCalendarsForContact, resolveReviewToken } from './review-queries';
 import { hashToken } from './tokens';
 
 const TOKEN = 'A'.repeat(43);
@@ -96,5 +96,50 @@ describe('resolveReviewToken', () => {
     expect(out?.verdict).toBeNull();
     expect(out?.contactName).toBeNull();
     expect(out?.hasNewerLink).toBe(false);
+  });
+});
+
+describe('getLatestAnsweredReviewLink', () => {
+  it('takes the newest link with a verdict, revoked or not, and returns it with that verdict', async () => {
+    const { has_newer_link: _a, client_name: _b, contact_name: _c, ...row } = LINK_ROW;
+    db.qOne.mockResolvedValueOnce({ ...row, revoked_at: new Date('2026-12-04T00:00:00.000Z') }).mockResolvedValueOnce({
+      id: 'v1',
+      portal_token_id: 't1',
+      verdict: 'approved',
+      responder_name: 'Sam',
+      note: null,
+      responded_at: new Date('2026-12-03T00:00:00.000Z'),
+    });
+    const out = await getLatestAnsweredReviewLink('m1');
+    expect(out?.link.id).toBe('t1');
+    expect(out?.verdict.verdict).toBe('approved');
+    const [sql, params] = db.qOne.mock.calls[0];
+    expect(params).toEqual(['m1']);
+    expect(sql).toMatch(/exists \(select 1 from command\.review_verdicts/);
+    expect(sql).not.toMatch(/revoked_at is null/);
+    expect(sql.slice(0, sql.indexOf('from'))).not.toMatch(/\btoken\b|token_hash/);
+  });
+
+  it('returns null when no link was answered', async () => {
+    db.qOne.mockResolvedValueOnce(null);
+    expect(await getLatestAnsweredReviewLink('m1')).toBeNull();
+  });
+});
+
+describe('listApprovedCalendarsForContact', () => {
+  it('scopes to the contact client, approved only, newest first, selecting no ids or emails', async () => {
+    db.q.mockResolvedValueOnce([
+      { snapshot: LINK_ROW.snapshot, responded_at: new Date('2026-12-03T00:00:00.000Z') },
+    ]);
+    expect(await listApprovedCalendarsForContact('u1')).toEqual([
+      { snapshot: LINK_ROW.snapshot, approvedAt: '2026-12-03T00:00:00.000Z' },
+    ]);
+    const [sql, params] = db.q.mock.calls[0];
+    expect(params).toEqual(['u1']);
+    expect(sql).toMatch(/v\.verdict = 'approved'/);
+    expect(sql).toMatch(/cu\.client_id = \(select o\.client_id from command\.client_users o where o\.id = \$1\)/);
+    expect(sql).toMatch(/order by v\.responded_at desc/);
+    const selectList = sql.slice(0, sql.indexOf('from'));
+    expect(selectList).not.toMatch(/\bid\b|email|minted_by|token/);
   });
 });

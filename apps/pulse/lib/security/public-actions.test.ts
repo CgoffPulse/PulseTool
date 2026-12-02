@@ -45,11 +45,39 @@ describe('server actions reachable from the root layout', () => {
   });
 });
 
+const VERDICT_ACTION_MODULE = 'lib/social/review-verdict-action.ts';
+
 describe('the public review page', () => {
   const graph = moduleGraph(['app/review/[token]/page.tsx', 'app/review/error.tsx']);
 
-  it('imports no module holding server actions', () => {
+  // Checked per module, not per exported name: the export scanner misses
+  // `export { a, b }` and `export const` forms, so a module is pinned whole.
+  it('reaches exactly one module holding server actions: the verdict action', () => {
     const owners = [...graph].filter(([, src]) => isServerActionModule(src)).map(([file]) => file);
+    expect(owners).toEqual([VERDICT_ACTION_MODULE]);
+  });
+
+  it('exposes exactly submitReviewVerdict', () => {
+    const ids = serverActions(['app/review/[token]/page.tsx', 'app/review/error.tsx']).map((a) => a.id);
+    expect(ids).toEqual([`${VERDICT_ACTION_MODULE}#submitReviewVerdict`]);
+    // No other export of any form: one `export` keyword in the whole module.
+    const src = graph.get(VERDICT_ACTION_MODULE) as string;
+    expect(src.match(/\bexport\b/g)).toEqual(['export']);
+    expect(src).toMatch(/^export async function submitReviewVerdict\(/m);
+  });
+
+  it('the verdict action authorizes by token alone and never reaches internal actions', () => {
+    const actionGraph = moduleGraph([VERDICT_ACTION_MODULE]);
+    expect([...actionGraph.keys()]).not.toContain('lib/social/review-actions.ts');
+    expect([...actionGraph.keys()]).not.toContain('lib/session.ts');
+    const owners = [...actionGraph].filter(([, src]) => isServerActionModule(src)).map(([file]) => file);
+    expect(owners).toEqual([VERDICT_ACTION_MODULE]);
+  });
+
+  it('archive imports no module holding server actions', () => {
+    const owners = [...moduleGraph(['app/review/[token]/archive/page.tsx'])]
+      .filter(([, src]) => isServerActionModule(src))
+      .map(([file]) => file);
     expect(owners).toEqual([]);
   });
 
@@ -62,7 +90,7 @@ describe('the public review page', () => {
     ]);
   });
 
-  it('imports no internal chrome', () => {
+  it('imports no internal chrome, archive included', () => {
     const chrome = [
       'components/shell.tsx',
       'components/top-bar.tsx',
@@ -70,7 +98,8 @@ describe('the public review page', () => {
       'components/quick-task-form.tsx',
       'components/health-footer.tsx',
     ];
-    expect([...graph.keys()].filter((f) => chrome.includes(f))).toEqual([]);
+    const all = [...graph.keys(), ...moduleGraph(['app/review/[token]/archive/page.tsx']).keys()];
+    expect(all.filter((f) => chrome.includes(f))).toEqual([]);
   });
 });
 

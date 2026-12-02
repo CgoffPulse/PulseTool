@@ -3,15 +3,28 @@ import { hashToken, isWellFormedToken } from './tokens';
 import type { CalendarSnapshot, ClientContact, ReviewLink, ReviewVerdict } from './types';
 
 // Neither `token` nor `token_hash` is ever selected here. They must not reach a component.
+const LINK_COLUMNS = `id, client_user_id, artifact_id, snapshot, minted_by, built_by,
+         expires_at, consumed_at, revoked_at, created_at`;
+
 export const LATEST_LINK_SQL = `
-  select id, client_user_id, artifact_id, snapshot, minted_by, built_by,
-         expires_at, consumed_at, revoked_at, created_at
+  select ${LINK_COLUMNS}
     from command.portal_tokens
    where purpose = 'approval'
      and artifact_kind = 'calendar'
      and artifact_id = $1
      and revoked_at is null
    order by created_at desc
+   limit 1`;
+
+// Revoked rows count: resending a calendar revokes the answered link it replaces.
+export const LATEST_ANSWERED_LINK_SQL = `
+  select ${LINK_COLUMNS}
+    from command.portal_tokens t
+   where t.purpose = 'approval'
+     and t.artifact_kind = 'calendar'
+     and t.artifact_id = $1
+     and exists (select 1 from command.review_verdicts v where v.portal_token_id = t.id)
+   order by t.created_at desc
    limit 1`;
 
 export const LATEST_VERDICT_SQL = `
@@ -97,6 +110,20 @@ export async function getLatestReviewLink(
   return { link, verdict: v ? toReviewVerdict(v) : null };
 }
 
+/**
+ * Newest review link for the calendar that the client answered, revoked or not,
+ * with that answer. Pulse's calendar page marks posts missing from its snapshot.
+ */
+export async function getLatestAnsweredReviewLink(
+  month_id: string,
+): Promise<{ link: ReviewLink; verdict: ReviewVerdict } | null> {
+  const row = await qOne<LinkRow>(LATEST_ANSWERED_LINK_SQL, [month_id]);
+  if (!row) return null;
+  const link = toReviewLink(row);
+  const v = await qOne<VerdictRow>(LATEST_VERDICT_SQL, [link.id]);
+  return v ? { link, verdict: toReviewVerdict(v) } : null;
+}
+
 // Selects neither `token` nor `token_hash`; the hash is only compared in the where clause.
 // Revoked and expired rows are returned too: `linkStatus` decides what the client sees.
 export const RESOLVE_LINK_SQL = `
@@ -148,4 +175,30 @@ export async function resolveReviewToken(token: string): Promise<{
     clientName: row.client_name,
     contactName: row.contact_name,
   };
+}
+
+// Approved calendars for the client that owns the contact. Scoped through
+// command.client_users.client_id, so another client's links never match.
+// Selects no ids, emails, minted_by or secrets: only what the archive renders.
+export const APPROVED_ARCHIVE_SQL = `
+  select pt.snapshot, v.responded_at
+    from command.portal_tokens pt
+    join command.review_verdicts v on v.portal_token_id = pt.id and v.verdict = 'approved'
+    join command.client_users cu on cu.id = pt.client_user_id
+   where pt.purpose = 'approval'
+     and pt.artifact_kind = 'calendar'
+     and cu.client_id = (select o.client_id from command.client_users o where o.id = $1)
+   order by v.responded_at desc, pt.created_at desc`;
+
+export interface ArchivedCalendar {
+  snapshot: CalendarSnapshot;
+  approvedAt: string;
+}
+
+/** Every approved calendar for the client behind `client_user_id`, newest first. */
+export async function listApprovedCalendarsForContact(client_user_id: string): Promise<ArchivedCalendar[]> {
+  const rows = await q<{ snapshot: CalendarSnapshot; responded_at: Stamp }>(APPROVED_ARCHIVE_SQL, [
+    client_user_id,
+  ]);
+  return rows.map((r) => ({ snapshot: r.snapshot, approvedAt: iso(r.responded_at) as string }));
 }

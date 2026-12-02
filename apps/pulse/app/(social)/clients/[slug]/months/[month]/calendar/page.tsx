@@ -15,8 +15,12 @@ import { buildMonthContext, getClientBySlug } from '@/lib/social/queries';
 import { CONTENT_TYPE_LABEL, type ContentType } from '@/lib/social/types';
 import { cn, monthSlugToIso } from '@/lib/social/utils';
 import { currentUser } from '@/lib/session';
-import { calendarState, canSendForReview } from '@/lib/social/review';
-import { getLatestReviewLink, listClientContacts } from '@/lib/social/review-queries';
+import { calendarState, canSendForReview, isAddedAfterReview } from '@/lib/social/review';
+import {
+  getLatestAnsweredReviewLink,
+  getLatestReviewLink,
+  listClientContacts,
+} from '@/lib/social/review-queries';
 import { SendForReview } from '@/components/social/send-for-review';
 
 export const dynamic = 'force-dynamic';
@@ -50,11 +54,14 @@ export default async function CalendarPage({
   const iso = monthSlugToIso(month);
   const ctx = await buildMonthContext(client, iso);
 
-  const [contacts, latest, user] = await Promise.all([
+  const [contacts, latest, answered, user] = await Promise.all([
     listClientContacts(client.id),
     getLatestReviewLink(ctx.month.id),
+    getLatestAnsweredReviewLink(ctx.month.id),
     currentUser(),
   ]);
+  // Posts missing from the snapshot the client last answered were never seen by them.
+  const reviewedLink = answered?.link ?? null;
   const reviewState = calendarState(latest?.link ?? null, latest?.verdict ?? null);
   const check = canSendForReview(ctx.posts, reviewState);
   const sameMaker = Boolean(user && ctx.month.built_by && user.email === ctx.month.built_by);
@@ -143,12 +150,15 @@ export default async function CalendarPage({
               </div>
               {posts.length === 0 ? null : (
                 <ul className="space-y-1">
-                  {posts.slice(0, 4).map(p => (
+                  {posts.slice(0, 4).map(p => {
+                    const added = isAddedAfterReview(p, reviewedLink);
+                    return (
                     <li
                       key={p.id}
-                      title={p.description ?? ''}
+                      title={added ? `Added after review. ${p.description ?? ''}`.trim() : p.description ?? ''}
                       className={cn(
                         'flex items-center gap-1.5 truncate rounded border px-1.5 py-1 text-[11px]',
+                        added && 'flex-wrap',
                         TYPE_BG[p.content_type]
                       )}
                     >
@@ -164,8 +174,16 @@ export default async function CalendarPage({
                         </span>
                         {p.description ? ` · ${p.description.slice(0, 36)}` : ''}
                       </span>
+                      {added ? (
+                        <span className="basis-full">
+                          <span className="inline-block max-w-full truncate align-bottom rounded-full bg-amber-mid/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-label text-amber-deep ring-1 ring-amber-mid/40">
+                            Added after review
+                          </span>
+                        </span>
+                      ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                   {posts.length > 4 ? (
                     <li className="text-[10px] italic text-charcoal/55">
                       +{posts.length - 4} more

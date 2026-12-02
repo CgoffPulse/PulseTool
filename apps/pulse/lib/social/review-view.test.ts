@@ -71,6 +71,7 @@ describe('loadReviewView', () => {
       expect(view.status).toBe('active');
       expect(view.clientName).toBe('Brock Realty');
       expect(view.link.snapshot.label).toBe('December 2026');
+      expect(view.contactName).toBe(ROW.contact_name);
     }
   });
 });
