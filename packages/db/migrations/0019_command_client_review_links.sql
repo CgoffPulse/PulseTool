@@ -29,7 +29,7 @@ alter table command.portal_tokens
 
 create table command.review_verdicts (
   id uuid primary key default gen_random_uuid(),
-  portal_token_id uuid not null unique references command.portal_tokens(id) on delete cascade,
+  portal_token_id uuid not null unique references command.portal_tokens(id) on delete restrict,
   verdict text not null check (verdict in ('approved', 'changes_requested')),
   responder_name text not null check (length(btrim(responder_name)) > 0),
   note text,
@@ -40,5 +40,23 @@ create table command.review_verdicts (
 );
 
 -- One verdict per link (unique above), and it never changes afterwards.
-create rule review_verdicts_no_update as on update to command.review_verdicts do instead nothing;
-create rule review_verdicts_no_delete as on delete to command.review_verdicts do instead nothing;
+-- Triggers, not rules: a DO INSTEAD NOTHING rule breaks the foreign key's
+-- referential integrity query, so every portal_tokens delete failed, and
+-- rules never covered TRUNCATE. A link that has a verdict cannot be deleted
+-- (on delete restrict above); a link without one deletes normally.
+create function command.review_verdicts_append_only() returns trigger
+language plpgsql as $$
+begin
+  raise exception 'review_verdicts is append-only'
+    using errcode = 'restrict_violation',
+          hint = 'A client verdict is a permanent record. Revoke the link instead.';
+end;
+$$;
+
+create trigger review_verdicts_no_update_or_delete
+  before update or delete on command.review_verdicts
+  for each row execute function command.review_verdicts_append_only();
+
+create trigger review_verdicts_no_truncate
+  before truncate on command.review_verdicts
+  for each statement execute function command.review_verdicts_append_only();
