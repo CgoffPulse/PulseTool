@@ -1,5 +1,5 @@
 import { cache } from 'react';
-import { format } from 'date-fns';
+import { chicagoMonthStart, chicagoToday } from './format-date';
 import { q, qOne } from '@/lib/db';
 import { hashToken, isWellFormedToken } from './tokens';
 import type {
@@ -268,8 +268,9 @@ export async function listOverviewInput(today: Date): Promise<OverviewInput> {
     return { clients, months: [], counts: [], links: [], verdicts: [] };
   }
 
-  const todayIso = format(today, 'yyyy-MM-dd');
-  const monthStart = `${todayIso.slice(0, 7)}-01`;
+  // Chicago days, not the server's: Vercel runs in UTC.
+  const todayIso = chicagoToday(today);
+  const monthStart = chicagoMonthStart(today);
 
   const months = await q<MonthRow>(
     `select m.id, m.client_id, m.month::text as month, m.cadence_override, m.status, m.kind, m.name,

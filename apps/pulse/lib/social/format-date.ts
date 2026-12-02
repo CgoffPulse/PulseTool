@@ -39,3 +39,22 @@ export function formatDisplayDateTime(value: string): string {
     .format(new Date(t))
     .replace(/[  ]/g, ' ');
 }
+
+/**
+ * The calendar date in Chicago at `now`, as yyyy-mm-dd. Use it for "today"
+ * on the server, which runs in UTC on Vercel: from 6pm Central the UTC date
+ * is already tomorrow.
+ */
+export function chicagoToday(now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/** The first day of the Chicago month at `now`, as yyyy-mm-01. */
+export function chicagoMonthStart(now: Date): string {
+  return `${chicagoToday(now).slice(0, 7)}-01`;
+}

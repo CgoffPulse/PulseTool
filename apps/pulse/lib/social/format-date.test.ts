@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { formatDisplayDate, formatDisplayDateTime } from './format-date';
+import { chicagoMonthStart, chicagoToday, formatDisplayDate, formatDisplayDateTime } from './format-date';
 
 const originalTz = process.env.TZ;
 afterEach(() => {
@@ -51,5 +51,39 @@ describe('formatDisplayDateTime', () => {
 
   it('returns an empty string for an unparseable value', () => {
     expect(formatDisplayDateTime('nope')).toBe('');
+  });
+});
+
+describe('chicagoToday', () => {
+  // 03:00Z on Dec 1 is 9pm on Nov 30 in Chicago.
+  const LATE_EVENING = new Date('2026-12-01T03:00:00Z');
+
+  it('gives the Chicago calendar date, not the UTC one', () => {
+    process.env.TZ = 'UTC';
+    expect(chicagoToday(LATE_EVENING)).toBe('2026-11-30');
+  });
+
+  it('gives the same Chicago date whatever the machine zone', () => {
+    for (const tz of ['UTC', 'Asia/Tokyo', 'America/Los_Angeles']) {
+      process.env.TZ = tz;
+      expect(chicagoToday(LATE_EVENING)).toBe('2026-11-30');
+    }
+  });
+
+  it('turns over at Chicago midnight', () => {
+    expect(chicagoToday(new Date('2026-12-01T05:59:59Z'))).toBe('2026-11-30');
+    expect(chicagoToday(new Date('2026-12-01T06:00:00Z'))).toBe('2026-12-01');
+  });
+});
+
+describe('chicagoMonthStart', () => {
+  it('is the first of the Chicago month: still November at 03:00Z on Dec 1', () => {
+    process.env.TZ = 'UTC';
+    expect(chicagoMonthStart(new Date('2026-12-01T03:00:00Z'))).toBe('2026-11-01');
+  });
+
+  it('moves to December once Chicago reaches Dec 1', () => {
+    process.env.TZ = 'UTC';
+    expect(chicagoMonthStart(new Date('2026-12-01T06:00:00Z'))).toBe('2026-12-01');
   });
 });

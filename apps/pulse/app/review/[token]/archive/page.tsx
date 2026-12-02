@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { format } from 'date-fns';
+import { formatDisplayDate } from '@/lib/social/format-date';
 import { BrandMark } from '@/components/brand-mark';
 import { UNAVAILABLE_MESSAGE } from '@/lib/social/review-messages';
 import {
@@ -78,7 +78,7 @@ export default async function ReviewArchivePage({
                   <summary className="cursor-pointer">
                     <span className="font-display text-xl font-bold text-green-deep">{c.snapshot.label}</span>
                     <span className="ml-3 text-sm text-charcoal/70">
-                      Approved on {format(new Date(c.approvedAt), 'MMMM d, yyyy')}
+                      Approved on {formatDisplayDate(c.approvedAt)}
                     </span>
                   </summary>
                   <div className="mt-4">

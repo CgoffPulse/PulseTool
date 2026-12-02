@@ -1,11 +1,10 @@
 import type { Metadata } from 'next';
-import { format } from 'date-fns';
 import { BrandMark } from '@/components/brand-mark';
 import { signSnapshots } from '@/lib/social/creative-urls';
 import { loadReviewView } from '@/lib/social/review-view';
-import type { ReviewVerdict } from '@/lib/social/types';
 import { LinkStatusMessage } from '../_link-status';
 import { SnapshotCalendar } from '../_snapshot-calendar';
+import { RecordedVerdict } from './_recorded-verdict';
 import { VerdictForm } from './verdict-form';
 
 // Unauthenticated. It imports no internal server actions and no internal chrome.
@@ -18,26 +17,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };
-
-function RecordedVerdict({ verdict }: { verdict: ReviewVerdict }) {
-  const when = format(new Date(verdict.responded_at), 'MMMM d, yyyy');
-  const approved = verdict.verdict === 'approved';
-  return (
-    <section className="mt-10 rounded-lg bg-cream-lt p-5 shadow-card">
-      <p className="font-display text-xl font-bold text-green-deep">
-        {approved ? 'You approved this calendar.' : 'You asked for changes.'}
-      </p>
-      <p className="mt-1 text-sm text-charcoal/70">
-        {verdict.responder_name} answered on {when}. Thank you.
-      </p>
-      {verdict.note && (
-        <p className="mt-3 whitespace-pre-line border-l-2 border-green-deep pl-3 text-sm text-charcoal">
-          {verdict.note}
-        </p>
-      )}
-    </section>
-  );
-}
 
 export default async function ReviewPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

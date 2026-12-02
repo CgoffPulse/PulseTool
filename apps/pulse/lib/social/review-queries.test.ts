@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ q: vi.fn(), qOne: vi.fn() }));
 vi.mock('@/lib/db', () => db);
@@ -8,6 +8,7 @@ import {
   archivePage,
   getLatestAnsweredReviewLink,
   listApprovedCalendarsForContact,
+  listOverviewInput,
   resolveReviewToken,
 } from './review-queries';
 import { hashToken } from './tokens';
@@ -185,5 +186,24 @@ describe('archive paging', () => {
     expect(archivePage('02')).toBe(1);
     expect(archivePage(['2', '3'])).toBe(1);
     expect(archivePage('1e3')).toBe(1);
+  });
+});
+
+describe('listOverviewInput', () => {
+  const originalTz = process.env.TZ;
+  afterEach(() => {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  });
+
+  it('bounds months by the Chicago month and day, not the server zone', async () => {
+    process.env.TZ = 'UTC';
+    db.q.mockResolvedValue([]);
+    db.q.mockResolvedValueOnce([{ id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] }]);
+    // 03:00Z Tue Dec 1 is 9pm Mon Nov 30 in Chicago.
+    await listOverviewInput(new Date('2026-12-01T03:00:00Z'));
+    const [sql, params] = db.q.mock.calls[1];
+    expect(sql).toMatch(/from public\.months m/);
+    expect(params).toEqual([['c1'], '2026-11-01', '2026-11-30']);
   });
 });

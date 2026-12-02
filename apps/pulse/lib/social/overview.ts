@@ -1,4 +1,5 @@
-import { differenceInBusinessDays, format, parseISO, startOfMonth } from 'date-fns';
+import { differenceInBusinessDays, format, parseISO } from 'date-fns';
+import { chicagoMonthStart, chicagoToday } from './format-date';
 import { calendarLabel, calendarState, type CalendarState } from './review';
 import type { CalendarKind, MonthRow, ReviewLink, ReviewVerdict } from './types';
 
@@ -65,11 +66,15 @@ function group<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
   return out;
 }
 
-/** Pure: every date comes from `today`. */
+/**
+ * Pure: every date comes from `today`, the current instant. Calendar days
+ * (this month, today, business days waited) are Chicago days whatever the
+ * server zone.
+ */
 export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] {
-  const thisMonth = format(startOfMonth(today), 'yyyy-MM-dd');
+  const thisMonth = chicagoMonthStart(today);
   const thisMonthSlug = thisMonth.slice(0, 7);
-  const todayIso = format(today, 'yyyy-MM-dd');
+  const todayIso = chicagoToday(today);
 
   const clients = input.clients.filter((c) => c.service_lines.includes('content'));
   const linksByMonth = group(input.links, (l) => l.artifact_id);
@@ -104,7 +109,9 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
       const counts = countsByMonth.get(month.id) ?? { posts: 0, posted: 0 };
       const linkExpired = waiting && link !== null && Date.parse(link.expires_at) <= today.getTime();
       const outstanding =
-        waiting && link && !linkExpired ? businessDaysBetween(parseISO(link.created_at), today) : null;
+        waiting && link && !linkExpired
+          ? businessDaysBetween(parseISO(chicagoToday(new Date(link.created_at))), parseISO(todayIso))
+          : null;
 
       rows.push({
         clientName: client.name,

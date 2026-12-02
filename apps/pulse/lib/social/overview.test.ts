@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   REVIEW_WINDOW_BUSINESS_DAYS,
   buildOverview,
@@ -364,5 +364,52 @@ describe('calendarHref', () => {
     );
     expect(row.kind).toBe('campaign');
     expect(calendarHref(row)).toBe('/clients/alpha/campaigns/camp-1/calendar');
+  });
+});
+
+describe('buildOverview in Central time on a UTC server', () => {
+  const originalTz = process.env.TZ;
+  afterEach(() => {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  });
+
+  // 03:00Z Tue Dec 1 is 9pm Mon Nov 30 in Chicago.
+  const NOV_30_EVENING = new Date('2026-12-01T03:00:00Z');
+
+  it('keeps this month as November until Chicago reaches Dec 1', () => {
+    process.env.TZ = 'UTC';
+    const rows = buildOverview(
+      input({ months: [month({ id: 'nov', month: '2026-11-01' })] }),
+      NOV_30_EVENING,
+    );
+    expect(rows.map((r) => [r.monthId, r.monthSlug])).toEqual([['nov', '2026-11']]);
+  });
+
+  it('shows a campaign ending Nov 30 until Chicago midnight', () => {
+    process.env.TZ = 'UTC';
+    const rows = buildOverview(
+      input({
+        months: [
+          month({ id: 'nov', month: '2026-11-01' }),
+          month({ id: 'camp', kind: 'campaign', name: 'Push', range_start: '2026-11-01', range_end: '2026-11-30' }),
+        ],
+      }),
+      NOV_30_EVENING,
+    );
+    expect(rows.some((r) => r.monthId === 'camp')).toBe(true);
+  });
+
+  it('ages a link by Chicago business days: Thursday morning to Monday evening is two', () => {
+    process.env.TZ = 'UTC';
+    const [row] = buildOverview(
+      input({
+        months: [month({ id: 'nov', month: '2026-11-01' })],
+        // 16:00Z Thu Nov 26 is 10am Thursday in Chicago.
+        links: [link({ artifact_id: 'nov', created_at: '2026-11-26T16:00:00.000Z' })],
+      }),
+      NOV_30_EVENING,
+    );
+    expect(row.businessDaysOutstanding).toBe(2);
   });
 });
