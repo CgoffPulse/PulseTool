@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { format, parseISO } from 'date-fns';
 import { CalendarDays, Camera, Link2, Plus, X } from 'lucide-react';
@@ -69,6 +69,9 @@ export function PlanningGrid({
 }) {
   const router = useRouter();
   const [, start] = useTransition();
+  // Platform edits get their own transition: controls stay disabled until the
+  // action and the refresh land, so a second click never builds from stale props.
+  const [platformBusy, startPlatform] = useTransition();
   const [filter, setFilter] = useState<'all' | 'shoot' | 'no_shoot'>('all');
 
   const sortedPosts = useMemo(
@@ -101,7 +104,7 @@ export function PlanningGrid({
   };
 
   const onSetPlatforms = (post_id: string, platforms: string[]) => {
-    start(async () => {
+    startPlatform(async () => {
       await setPostPlatforms({
         post_id,
         platforms,
@@ -113,7 +116,7 @@ export function PlanningGrid({
   };
 
   const onTogglePosted = (post_id: string, platform: string, posted: boolean) => {
-    start(async () => {
+    startPlatform(async () => {
       await markPlatformPosted({
         post_id,
         platform,
@@ -234,6 +237,7 @@ export function PlanningGrid({
                       key={p.id}
                       post={p}
                       shoots={shoots}
+                      platformBusy={platformBusy}
                       platformRows={postPlatforms.filter(r => r.post_id === p.id)}
                       onSetPlatforms={names => onSetPlatforms(p.id, names)}
                       onTogglePosted={(platform, posted) =>
@@ -300,6 +304,7 @@ function FilterToggle({
 function PostRow({
   post,
   shoots,
+  platformBusy,
   platformRows,
   onSetPlatforms,
   onTogglePosted,
@@ -310,6 +315,7 @@ function PostRow({
 }: {
   post: Post;
   shoots: ShootWithTemplate[];
+  platformBusy: boolean;
   platformRows: PostPlatform[];
   onSetPlatforms: (platforms: string[]) => void;
   onTogglePosted: (platform: string, posted: boolean) => void;
@@ -407,6 +413,7 @@ function PostRow({
       <td className="px-2 py-3 align-middle min-w-[200px]">
         <PlatformsCell
           rows={platformRows}
+          busy={platformBusy}
           onSet={onSetPlatforms}
           onTogglePosted={onTogglePosted}
         />
@@ -449,21 +456,36 @@ function PostRow({
 
 function PlatformsCell({
   rows,
+  busy,
   onSet,
   onTogglePosted,
 }: {
   rows: PostPlatform[];
+  busy: boolean;
   onSet: (platforms: string[]) => void;
   onTogglePosted: (platform: string, posted: boolean) => void;
 }) {
   const selected = rows.map(r => r.platform);
   const byName = new Map(rows.map(r => [r.platform, r]));
+  // Latest intended list. A click builds from this, not from props, so two
+  // clicks before the refresh lands (or before disabled renders) both survive.
+  const intended = useRef<string[] | null>(null);
+  const signature = rows.map(r => `${r.platform}:${r.posted_at ?? ''}`).join('|');
+  useEffect(() => {
+    if (!busy) intended.current = null;
+  }, [busy, signature]);
   const toggle = (name: string) => {
-    onSet(
-      selected.includes(name)
-        ? selected.filter(n => n !== name)
-        : [...selected, name]
-    );
+    const base = intended.current ?? selected;
+    const next = base.includes(name)
+      ? base.filter(n => n !== name)
+      : [...base, name];
+    intended.current = next;
+    onSet(next);
+  };
+  const togglePosted = (name: string, posted: boolean) => {
+    // Never fire against a platform whose add or remove is still in flight.
+    if (intended.current && !intended.current.includes(name)) return;
+    onTogglePosted(name, posted);
   };
   return (
     <div className="space-y-1.5">
@@ -475,9 +497,10 @@ function PlatformsCell({
               key={name}
               type="button"
               aria-pressed={on}
+              disabled={busy}
               onClick={() => toggle(name)}
               className={cn(
-                'rounded-full border px-2 py-0.5 text-[11px] transition-colors duration-fast',
+                'rounded-full border px-2 py-0.5 text-[11px] transition-colors duration-fast disabled:opacity-60',
                 on
                   ? 'border-green-deep bg-green-deep text-cream'
                   : 'border-cream-dk text-charcoal/55 hover:border-amber-mid hover:text-charcoal'
@@ -498,7 +521,8 @@ function PlatformsCell({
               <input
                 type="checkbox"
                 checked={byName.get(r.platform)?.posted_at != null}
-                onChange={e => onTogglePosted(r.platform, e.target.checked)}
+                disabled={busy}
+                onChange={e => togglePosted(r.platform, e.target.checked)}
               />
               <span>{r.platform} posted</span>
             </label>
