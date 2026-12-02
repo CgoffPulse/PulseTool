@@ -39,6 +39,17 @@ pnpm --filter @pulse/pulse test
 
 Single Vercel project pointed at `apps/pulse`. All 12 scheduled jobs are registered in `apps/pulse/vercel.json` — regenerate-notifications, crm-followups, refresh-monitors, ingest-meta, ingest-ga4, generate-insights, generate-recommendations, tag-posts, signals-ingest, signals-auto-close, digest-weekly, digest-monthly-client.
 
+### Creative bucket
+
+Client creative (photos, graphics and reels for review links) lives in a private Supabase Storage bucket named `creative`. Locally, `supabase/config.toml` declares it. Production needs the same bucket created once by hand in the Supabase dashboard (Storage, New bucket):
+
+- Name: `creative`
+- Public: off
+- File size limit: 200 MiB (the project's global upload limit must allow it too)
+- Allowed MIME types: `image/jpeg`, `image/png`, `image/webp`, `video/mp4`, `video/quicktime`
+
+No Storage policies are needed. Pulse uploads through single-use signed upload URLs and serves files to the review page through signed URLs that last an hour, both minted server side with the service role key.
+
 ## Legacy directories
 
 `apps/{huddle,social,voice,crm,analytics,dev}/` still exist on disk for safe rollback. They are not deployed and not referenced by the root scripts. Once the consolidated deploy is verified in production, those directories will be removed in a follow-up commit.

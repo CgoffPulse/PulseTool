@@ -3,6 +3,7 @@ import {
   listPeople,
   listPostPlatforms,
   listShootTemplates,
+  listUploadedCreative,
 } from '@/lib/social/queries';
 import { PlanningGrid } from '@/components/social/planning-grid';
 import { CoveragePanel } from '@/components/social/coverage-panel';
@@ -36,6 +37,7 @@ export async function PlanningView({
   const holidays = await listHolidays();
   const people = await listPeople();
   const postPlatforms = await listPostPlatforms(ctx.month.id);
+  const creative = await listUploadedCreative(ctx.month.id);
 
   // Build the var bundles the month drafter sends to Voice.
   const pillarMix = formatPillarMix(ctx.strategic_frame);
@@ -69,6 +71,7 @@ export async function PlanningView({
           monthId={ctx.month.id}
           posts={ctx.posts}
           postPlatforms={postPlatforms}
+          creative={creative}
           shoots={visibleShoots(mode, ctx.shoots)}
           allowShoots={allowShoots}
           shootNote={shootNote}

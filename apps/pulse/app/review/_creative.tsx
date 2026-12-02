@@ -15,8 +15,9 @@ function httpUrl(ref: string): string | null {
 
 /**
  * One piece of creative. Images skip the optimizer because signed Storage URLs
- * expire and vary by host. A ref that is not an http(s) URL (a Drive id, a
- * DAM path) renders a neutral placeholder until signed URLs exist.
+ * expire and vary by host. Image or video is read from the file extension in
+ * the URL. A ref that is not an http(s) URL (a Drive id, a DAM path, or a
+ * Storage file that could not be signed) renders a neutral placeholder.
  */
 export function Creative({ url, contentType }: { url: string; contentType: string }) {
   const src = httpUrl(url);

@@ -20,6 +20,7 @@ const LINK_ROW = {
   created_at: new Date('2026-12-01T00:00:00.000Z'),
   has_newer_link: false,
   client_name: 'Brock Realty',
+  client_slug: 'brock-realty',
   contact_name: 'Michelle',
 };
 
@@ -83,6 +84,7 @@ describe('resolveReviewToken', () => {
       },
       hasNewerLink: true,
       clientName: 'Brock Realty',
+      clientSlug: 'brock-realty',
       contactName: 'Michelle',
     });
     expect(db.qOne.mock.calls[1][1]).toEqual(['t1']);
@@ -101,7 +103,7 @@ describe('resolveReviewToken', () => {
 
 describe('getLatestAnsweredReviewLink', () => {
   it('takes the newest link with a verdict, revoked or not, and returns it with that verdict', async () => {
-    const { has_newer_link: _a, client_name: _b, contact_name: _c, ...row } = LINK_ROW;
+    const { has_newer_link: _a, client_name: _b, client_slug: _s, contact_name: _c, ...row } = LINK_ROW;
     db.qOne.mockResolvedValueOnce({ ...row, revoked_at: new Date('2026-12-04T00:00:00.000Z') }).mockResolvedValueOnce({
       id: 'v1',
       portal_token_id: 't1',

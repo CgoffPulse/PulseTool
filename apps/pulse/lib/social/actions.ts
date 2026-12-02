@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from './supabase/server';
-import { qOne, tx } from '@/lib/db';
+import { q, qOne, tx } from '@/lib/db';
 import {
   anchorMonthStart,
   anchorShiftDays,
@@ -11,6 +11,13 @@ import {
 } from './campaign';
 import { currentUser, requireUser } from '@/lib/session';
 import { PLATFORMS } from './platforms';
+import {
+  ALLOWED_MIME_TYPES,
+  CREATIVE_BUCKET,
+  creativeKind,
+  storagePathFor,
+  validateUpload,
+} from './storage';
 import type {
   ContentType,
   Pillar,
@@ -80,6 +87,8 @@ export async function updatePost(input: {
     status: PostStatus;
     asset_ready: boolean;
     asset_url: string | null;
+    /** Path to the original on the Pulse DAM. Internal; never on the review page. */
+    dam_path: string | null;
   }>;
 }) {
   const sb = supabaseServer();
@@ -896,4 +905,107 @@ export async function setCampaignAnchor(input: {
     revalidatePath(`/clients/${input.client_slug}/campaigns/${input.month_id}`, 'layout');
   }
   return result;
+}
+
+
+// ============================================================================
+// Creative uploads
+// ============================================================================
+//
+// The browser uploads straight to the private `creative` bucket through a
+// single-use signed upload URL, so no file bytes pass through a server action.
+// The `assets` row is written only after the upload succeeded and the object
+// is confirmed in the bucket, so a failed or abandoned upload leaves no row.
+
+const UPLOAD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface CreativePost {
+  id: string;
+  month_id: string;
+  content_type: ContentType;
+  client_slug: string;
+}
+
+async function findCreativePost(post_id: string): Promise<CreativePost | null> {
+  if (!UPLOAD_UUID.test(post_id)) return null;
+  return qOne<CreativePost>(
+    `select p.id, p.month_id, p.content_type, c.slug as client_slug
+       from public.posts p
+       join public.months m on m.id = p.month_id
+       join public.clients c on c.id = m.client_id
+      where p.id = $1`,
+    [post_id],
+  );
+}
+
+export type PrepareUploadResult =
+  | { ok: true; path: string; token: string }
+  | { ok: false; reason: string };
+
+/** A single-use signed upload URL for one file on one post. */
+export async function prepareCreativeUpload(input: {
+  post_id: string;
+  file_name: string;
+  size: number;
+  type: string;
+}): Promise<PrepareUploadResult> {
+  await requireUser();
+  const valid = validateUpload({ name: input.file_name, size: input.size, type: input.type });
+  if (!valid.ok) return valid;
+  const post = await findCreativePost(input.post_id);
+  if (!post) return { ok: false, reason: 'That post could not be found.' };
+
+  const path = storagePathFor({
+    clientSlug: post.client_slug,
+    monthId: post.month_id,
+    postId: post.id,
+    fileName: input.file_name,
+  });
+  const { data, error } = await supabaseServer().storage.from(CREATIVE_BUCKET).createSignedUploadUrl(path);
+  if (error || !data) {
+    console.error('prepareCreativeUpload: signed upload url failed:', error?.message ?? 'no data');
+    return { ok: false, reason: 'The upload could not start. Try again.' };
+  }
+  return { ok: true, path: data.path, token: data.token };
+}
+
+/**
+ * Record an uploaded file as the post's creative. `content_type` is the file's
+ * MIME type; the row takes the post's content type. Throws if the path is not
+ * this post's folder or the object is not in the bucket.
+ */
+export async function attachCreative(input: {
+  post_id: string;
+  path: string;
+  content_type: string;
+  client_slug: string;
+  month_slug: string;
+}): Promise<void> {
+  await requireUser();
+  const post = await findCreativePost(input.post_id);
+  if (!post) throw new Error('That post could not be found.');
+
+  const prefix = `${post.client_slug}/${post.month_id}/${post.id}/`;
+  const name = input.path.startsWith(prefix) ? input.path.slice(prefix.length) : '';
+  if (!name || name.includes('/') || name.includes('\\') || name.includes('..')) {
+    throw new Error('That file does not belong to this post.');
+  }
+  const kind = creativeKind(name);
+  if (!ALLOWED_MIME_TYPES.includes(input.content_type) || !kind || !input.content_type.startsWith(`${kind}/`)) {
+    throw new Error('That file type is not supported.');
+  }
+
+  const { data: exists, error } = await supabaseServer().storage.from(CREATIVE_BUCKET).exists(input.path);
+  if (error || !exists) throw new Error('The upload did not finish. Try again.');
+
+  // Idempotent: a retried attach for the same object adds no second row.
+  await q(
+    `insert into public.assets (post_id, content_type, provider, provider_ref, label)
+     select $1, $2::content_type, 'supabase', $3, $4
+      where not exists (
+        select 1 from public.assets where provider = 'supabase' and provider_ref = $3
+      )`,
+    [post.id, post.content_type, input.path, name.replace(/^[0-9a-f-]{36}-?/i, '') || name],
+  );
+  revalidateMonth(input.client_slug, input.month_slug);
 }

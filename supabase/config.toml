@@ -113,8 +113,18 @@ port = 56324
 
 [storage]
 enabled = true
-# The maximum file size allowed (e.g. "5MB", "500KB").
-file_size_limit = "50MiB"
+# The maximum file size allowed (e.g. "5MB", "500KB"). Raised to fit the
+# creative bucket's cap: a bucket limit above this one is not honoured.
+file_size_limit = "200MiB"
+
+# Client creative (photos, graphics, reels) for review links. Private: the review
+# page serves it through short-lived signed URLs. The MIME types and size match
+# `validateUpload` in apps/pulse/lib/social/storage.ts. Production needs the same
+# bucket created once by hand (see apps/pulse/README.md).
+[storage.buckets.creative]
+public = false
+file_size_limit = "200MiB"
+allowed_mime_types = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"]
 
 # Uncomment to configure local storage buckets
 # [storage.buckets.images]

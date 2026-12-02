@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { format, parseISO } from 'date-fns';
-import { CalendarDays, Camera, Link2, Plus, X } from 'lucide-react';
+import { CalendarDays, Camera, HardDrive, Link2, Plus, X } from 'lucide-react';
 import {
   CONTENT_TYPES,
   CONTENT_TYPE_LABEL,
@@ -29,6 +29,7 @@ import {
   updateShoot,
 } from '@/lib/social/actions';
 import { AiCaptionHelper } from './ai-caption-helper';
+import { CreativeUpload, type UploadedCreative } from './creative-upload';
 import { cn } from '@/lib/social/utils';
 import { PLATFORMS } from '@/lib/social/platforms';
 
@@ -52,6 +53,7 @@ export function PlanningGrid({
   monthId,
   posts: initialPosts,
   postPlatforms = [],
+  creative = [],
   shoots,
   templates,
   clientId,
@@ -64,6 +66,8 @@ export function PlanningGrid({
   monthId: string;
   posts: Post[];
   postPlatforms?: PostPlatform[];
+  /** Files uploaded to the creative bucket, per post. */
+  creative?: UploadedCreative[];
   shoots: ShootWithTemplate[];
   templates: ShootTemplate[];
   clientId?: string | null;
@@ -248,6 +252,9 @@ export function PlanningGrid({
                       shoots={shoots}
                       platformBusy={platformBusy}
                       platformRows={postPlatforms.filter(r => r.post_id === p.id)}
+                      uploaded={creative.filter(c => c.post_id === p.id)}
+                      clientSlug={clientSlug}
+                      monthSlug={monthSlug}
                       onSetPlatforms={names => onSetPlatforms(p.id, names)}
                       onTogglePosted={(platform, posted) =>
                         onTogglePosted(p.id, platform, posted)
@@ -325,11 +332,17 @@ function PostRow({
   onDelete,
   showDate,
   clientId,
+  uploaded,
+  clientSlug,
+  monthSlug,
 }: {
   post: Post;
   shoots: ShootWithTemplate[];
   platformBusy: boolean;
   platformRows: PostPlatform[];
+  uploaded: UploadedCreative[];
+  clientSlug: string;
+  monthSlug: string;
   onSetPlatforms: (platforms: string[]) => void;
   onTogglePosted: (platform: string, posted: boolean) => void;
   onPatch: (patch: Partial<Post>) => void;
@@ -421,6 +434,16 @@ function PostRow({
         <AssetUrlInput
           value={post.asset_url}
           onChange={v => onPatch({ asset_url: v })}
+        />
+        <DamPathInput
+          value={post.dam_path ?? null}
+          onChange={v => onPatch({ dam_path: v })}
+        />
+        <CreativeUpload
+          postId={post.id}
+          clientSlug={clientSlug}
+          monthSlug={monthSlug}
+          uploaded={uploaded}
         />
       </td>
       <td className="px-2 py-3 align-middle min-w-[200px]">
@@ -562,6 +585,33 @@ function AssetUrlInput({
         className="flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[12px] text-charcoal placeholder:text-charcoal/30 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20"
         defaultValue={value ?? ''}
         placeholder="Paste Drive / DAM link"
+        onBlur={e => {
+          const v = e.target.value.trim() || null;
+          if (v !== (value ?? null)) onChange(v);
+        }}
+      />
+    </label>
+  );
+}
+
+/** Internal: where the master file lives on the Pulse DAM. Never shown to the client. */
+function DamPathInput({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (v: string | null) => void;
+}) {
+  return (
+    <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-charcoal/55">
+      <HardDrive size={11} className="shrink-0 text-amber-deep" />
+      <span className="uppercase tracking-eyebrow">DAM</span>
+      <input
+        type="text"
+        aria-label="Path to the original on the Pulse DAM"
+        className="flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[12px] text-charcoal placeholder:text-charcoal/30 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20"
+        defaultValue={value ?? ''}
+        placeholder="Path to the original on the Pulse DAM"
         onBlur={e => {
           const v = e.target.value.trim() || null;
           if (v !== (value ?? null)) onChange(v);

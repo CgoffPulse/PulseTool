@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { format } from 'date-fns';
 import { BrandMark } from '@/components/brand-mark';
+import { signSnapshots } from '@/lib/social/creative-urls';
 import { loadReviewView } from '@/lib/social/review-view';
 import type { ReviewVerdict } from '@/lib/social/types';
 import { LinkStatusMessage } from '../_link-status';
@@ -8,6 +9,7 @@ import { SnapshotCalendar } from '../_snapshot-calendar';
 import { VerdictForm } from './verdict-form';
 
 // Unauthenticated. It imports no internal server actions and no internal chrome.
+// Creative in the private bucket is signed server side for this render only.
 // The raw token goes only to the verdict form (it is already in the URL) and
 // the archive link; the token hash never leaves the server.
 
@@ -43,8 +45,9 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
   const view = await loadReviewView(token, new Date());
   if (view.kind === 'message') return <LinkStatusMessage message={view.message} />;
 
-  const { status, link, verdict, clientName, contactName } = view;
-  const { snapshot } = link;
+  const { status, link, verdict, clientName, clientSlug, contactName } = view;
+  // One batch signing call per render. Signed URLs last SIGNED_URL_SECONDS.
+  const [snapshot] = await signSnapshots([link.snapshot], clientSlug);
   return (
     <main className="min-h-screen bg-cream-lt px-4 pb-16 pt-8 text-charcoal md:px-8">
       <div className="mx-auto w-full max-w-6xl">

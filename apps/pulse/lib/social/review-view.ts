@@ -11,6 +11,8 @@ export type ReviewView =
       link: ReviewLink;
       verdict: ReviewVerdict | null;
       clientName: string;
+      /** Only for prefix-checking `storage:` refs before signing. Never rendered. */
+      clientSlug: string;
       contactName: string | null;
     };
 
@@ -29,9 +31,9 @@ export async function loadReviewView(token: string, now: Date): Promise<ReviewVi
   }
   if (!resolved) return { kind: 'message', message: NOT_ACTIVE_MESSAGE };
 
-  const { link, verdict, hasNewerLink, clientName, contactName } = resolved;
+  const { link, verdict, hasNewerLink, clientName, clientSlug, contactName } = resolved;
   const status = linkStatus(link, verdict, hasNewerLink, now);
   if (status === 'superseded') return { kind: 'message', message: REVISED_MESSAGE };
   if (status === 'revoked' || status === 'expired') return { kind: 'message', message: NOT_ACTIVE_MESSAGE };
-  return { kind: 'calendar', status, link, verdict, clientName, contactName };
+  return { kind: 'calendar', status, link, verdict, clientName, clientSlug, contactName };
 }

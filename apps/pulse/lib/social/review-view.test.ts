@@ -21,6 +21,7 @@ const ROW = {
   created_at: '2026-12-01T00:00:00.000Z',
   has_newer_link: false,
   client_name: 'Brock Realty',
+  client_slug: 'brock-realty',
   contact_name: 'Michelle',
 };
 
@@ -70,6 +71,7 @@ describe('loadReviewView', () => {
     if (view.kind === 'calendar') {
       expect(view.status).toBe('active');
       expect(view.clientName).toBe('Brock Realty');
+      expect(view.clientSlug).toBe('brock-realty');
       expect(view.link.snapshot.label).toBe('December 2026');
       expect(view.contactName).toBe(ROW.contact_name);
     }

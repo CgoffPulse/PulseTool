@@ -178,6 +178,8 @@ export interface Post {
   status: PostStatus;
   asset_ready: boolean;
   asset_url: string | null;
+  /** Path to the original on the Pulse DAM. Internal only. */
+  dam_path?: string | null;
   owner_person_id: string | null;
   sort_index: number;
 }

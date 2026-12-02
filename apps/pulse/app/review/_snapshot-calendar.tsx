@@ -4,7 +4,8 @@ import { Creative } from './_creative';
 
 // Read-only rendering of a frozen calendar snapshot, shared by the review page
 // and the archive. Renders exactly the snapshot and nothing current. Keys are
-// positions, never post ids, because React keys are sent to the browser.
+// positions, never post ids or asset refs, because React keys are sent to the
+// browser. Storage refs arrive here already signed (`signSnapshots`).
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -55,8 +56,8 @@ function PostCard({ post }: { post: SnapshotPost }) {
       </div>
       {post.asset_refs.length > 0 && (
         <div className={post.asset_refs.length > 1 ? 'mb-3 grid grid-cols-2 gap-2' : 'mb-3'}>
-          {post.asset_refs.map((ref) => (
-            <Creative key={ref} url={ref} contentType={post.content_type} />
+          {post.asset_refs.map((ref, i) => (
+            <Creative key={i} url={ref} contentType={post.content_type} />
           ))}
         </div>
       )}

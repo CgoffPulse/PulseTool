@@ -266,6 +266,21 @@ export async function listPosts(month_id: string): Promise<Post[]> {
   return (data ?? []) as Post[];
 }
 
+/** Files uploaded to the creative bucket for a calendar's posts, oldest first. */
+export async function listUploadedCreative(
+  month_id: string,
+): Promise<Array<{ post_id: string; label: string | null }>> {
+  const sb = supabaseServer();
+  const { data, error } = await sb
+    .from('assets')
+    .select('post_id, label, posts!inner(month_id)')
+    .eq('provider', 'supabase')
+    .eq('posts.month_id', month_id)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map(r => ({ post_id: r.post_id as string, label: (r.label as string | null) ?? null }));
+}
+
 export async function listPostPlatforms(month_id: string): Promise<PostPlatform[]> {
   const sb = supabaseServer();
   const { data: posts, error: postsError } = await sb

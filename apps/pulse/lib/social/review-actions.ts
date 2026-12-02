@@ -19,6 +19,7 @@ import {
   verdictComment,
 } from './linear';
 import { listPostPlatforms, listPosts } from './queries';
+import { snapshotRef } from './storage';
 import { mintToken, reviewExpiry } from './tokens';
 import type { ClientContact, MonthRow, Post } from './types';
 
@@ -39,11 +40,14 @@ async function assetRefsFor(posts: Post[]): Promise<Record<string, string[]>> {
   };
   for (const p of posts) add(p.id, p.asset_url);
   if (posts.length > 0) {
-    const rows = await q<{ post_id: string; provider_ref: string }>(
-      'select post_id, provider_ref from public.assets where post_id = any($1::uuid[]) order by created_at',
+    const rows = await q<{ post_id: string; provider: string; provider_ref: string }>(
+      `select post_id, provider::text as provider, provider_ref
+         from public.assets
+        where post_id = any($1::uuid[])
+        order by created_at`,
       [posts.map(p => p.id)],
     );
-    for (const r of rows) add(r.post_id, r.provider_ref);
+    for (const r of rows) add(r.post_id, snapshotRef(r));
   }
   return refs;
 }

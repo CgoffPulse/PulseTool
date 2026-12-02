@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { BrandMark } from '@/components/brand-mark';
 import { UNAVAILABLE_MESSAGE } from '@/lib/social/review-messages';
 import { listApprovedCalendarsForContact, type ArchivedCalendar } from '@/lib/social/review-queries';
+import { signSnapshots } from '@/lib/social/creative-urls';
 import { loadReviewView } from '@/lib/social/review-view';
 import { LinkStatusMessage } from '../../_link-status';
 import { SnapshotCalendar } from '../../_snapshot-calendar';
@@ -31,6 +32,12 @@ export default async function ReviewArchivePage({ params }: { params: Promise<{ 
     console.error('review archive: lookup failed:', err instanceof Error ? err.message : 'unknown error');
     return <LinkStatusMessage message={UNAVAILABLE_MESSAGE} />;
   }
+  // Every calendar's creative in one batch signing call.
+  const signed = await signSnapshots(
+    calendars.map((c) => c.snapshot),
+    view.clientSlug,
+  );
+  calendars = calendars.map((c, i) => ({ ...c, snapshot: signed[i] }));
 
   return (
     <main className="min-h-screen bg-cream-lt px-4 pb-16 pt-8 text-charcoal md:px-8">

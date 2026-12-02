@@ -159,6 +159,24 @@ const LINK = {
   created_at: '2026-12-03T22:12:00.000Z',
 };
 
+describe('sendForReview snapshot creative', () => {
+  it('writes Storage assets as storage refs and other providers unchanged', async () => {
+    db.q.mockImplementation(async (sql: string) =>
+      /from public\.assets/.test(sql)
+        ? [
+            { post_id: 'p1', provider: 'supabase', provider_ref: 'acme/m/p1/a.mp4' },
+            { post_id: 'p1', provider: 'drive', provider_ref: 'https://drive.google.com/x' },
+          ]
+        : [],
+    );
+    const res = await sendForReview(SEND);
+    expect(res.ok).toBe(true);
+    const insert = client.query.mock.calls.find(([sql]) => /insert into command\.portal_tokens/.test(String(sql)));
+    const snapshot = JSON.parse(insert![1][3]);
+    expect(snapshot.posts[0].asset_refs).toEqual(['storage:acme/m/p1/a.mp4', 'https://drive.google.com/x']);
+  });
+});
+
 describe('retryLinearComment', () => {
   it('requires a user first: signed out, it throws and does no database work', async () => {
     session.requireUser.mockRejectedValue(new Error('Not signed in'));

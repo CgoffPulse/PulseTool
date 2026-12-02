@@ -146,6 +146,7 @@ export const RESOLVE_LINK_SQL = `
               and n.created_at > pt.created_at
          ) as has_newer_link,
          coalesce(c.name, '') as client_name,
+         coalesce(c.slug, '') as client_slug,
          nullif(btrim(cu.name), '') as contact_name
     from command.portal_tokens pt
     join command.client_users cu on cu.id = pt.client_user_id
@@ -157,6 +158,7 @@ export const RESOLVE_LINK_SQL = `
 interface ResolvedRow extends LinkRow {
   has_newer_link: boolean;
   client_name: string;
+  client_slug: string;
   contact_name: string | null;
 }
 
@@ -169,6 +171,7 @@ export async function resolveReviewToken(token: string): Promise<{
   verdict: ReviewVerdict | null;
   hasNewerLink: boolean;
   clientName: string;
+  clientSlug: string;
   contactName: string | null;
 } | null> {
   if (!isWellFormedToken(token)) return null;
@@ -181,6 +184,7 @@ export async function resolveReviewToken(token: string): Promise<{
     verdict: v ? toReviewVerdict(v) : null,
     hasNewerLink: row.has_newer_link === true,
     clientName: row.client_name,
+    clientSlug: row.client_slug,
     contactName: row.contact_name,
   };
 }
