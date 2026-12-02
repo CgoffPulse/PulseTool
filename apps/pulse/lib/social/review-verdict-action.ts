@@ -8,6 +8,7 @@
 // thrown messages. Nothing here logs the token or its hash.
 
 import { headers } from 'next/headers';
+import { after } from 'next/server';
 import { tx } from '@/lib/db';
 import { linkStatus } from './link-status';
 import { commentAndRecord, verdictComment } from './linear';
@@ -117,26 +118,29 @@ export async function submitReviewVerdict(input: {
     return { ok: false, reason: UNAVAILABLE_MESSAGE };
   }
 
-  // After the commit, never inside it. The client's answer is already recorded,
-  // so whatever Linear does, the client still gets { ok: true }.
+  // After the commit, never inside it, and after the response: the client's
+  // answer is already recorded and they get { ok: true } without waiting on
+  // Linear, whatever Linear does.
   const post = holder.toPost;
   if (result.ok && post) {
-    try {
-      await commentAndRecord(post.monthId, {
-        clientName: post.clientName,
-        calendarLabel: post.label,
-        body: verdictComment({
+    after(async () => {
+      try {
+        await commentAndRecord(post.monthId, {
           clientName: post.clientName,
           calendarLabel: post.label,
-          verdict: post.verdict,
-          responderName: post.responder,
-          note: post.note,
-          respondedAt: new Date(),
-        }),
-      });
-    } catch {
-      // commentAndRecord does not throw; this only guards the formatter.
-    }
+          body: verdictComment({
+            clientName: post.clientName,
+            calendarLabel: post.label,
+            verdict: post.verdict,
+            responderName: post.responder,
+            note: post.note,
+            respondedAt: new Date(),
+          }),
+        });
+      } catch {
+        // commentAndRecord does not throw; this only guards the formatter.
+      }
+    });
   }
   return result;
 }

@@ -12,6 +12,9 @@ vi.mock('next/headers', () => ({
   headers: async () => ({ get: (k: string) => hdrs.map.get(k.toLowerCase()) ?? null }),
 }));
 
+const afterQ = vi.hoisted(() => ({ cbs: [] as Array<() => Promise<void> | void> }));
+vi.mock('next/server', () => ({ after: (cb: () => Promise<void> | void) => void afterQ.cbs.push(cb) }));
+const runAfter = async () => { for (const cb of afterQ.cbs.splice(0)) await cb(); };
 const linear = vi.hoisted(() => ({ commentAndRecord: vi.fn(async () => ({ ok: true })), calls: [] as string[] }));
 vi.mock('./linear', async (orig) => ({ ...(await orig<typeof import('./linear')>()), commentAndRecord: linear.commentAndRecord }));
 
@@ -59,6 +62,7 @@ const submit = (verdict: string, note = '', responderName = 'Sam') =>
 beforeEach(() => {
   client.query.mockReset();
   db.tx.mockClear();
+  afterQ.cbs.length = 0;
   linear.commentAndRecord.mockReset();
   linear.commentAndRecord.mockResolvedValue({ ok: true });
   hdrs.map = new Map();
@@ -172,11 +176,17 @@ describe('submitReviewVerdict', () => {
       committed = true;
       return r;
     });
+    let committedWhenPosted: boolean | null = null;
     linear.commentAndRecord.mockImplementationOnce(async () => {
-      expect(committed).toBe(true);
+      committedWhenPosted = committed;
       return { ok: true };
     });
     expect(await submit('changes_requested', 'Swap the 12th')).toEqual({ ok: true });
+    // Scheduled, not run: the client's response does not wait on Linear.
+    expect(afterQ.cbs).toHaveLength(1);
+    expect(linear.commentAndRecord).not.toHaveBeenCalled();
+    await runAfter();
+    expect(committedWhenPosted).toBe(true);
     const [monthId, arg] = linear.commentAndRecord.mock.calls[0] as unknown as [string, { clientName: string; calendarLabel: string; body: string }];
     expect(monthId).toBe('m1');
     expect(arg.clientName).toBe('Example Client');
@@ -190,11 +200,15 @@ describe('submitReviewVerdict', () => {
     script({});
     linear.commentAndRecord.mockRejectedValueOnce(new Error('boom'));
     expect(await submit('approved')).toEqual({ ok: true });
+    await expect(runAfter()).resolves.toBeUndefined();
+    expect(linear.commentAndRecord).toHaveBeenCalledTimes(1);
   });
 
   it('does not call Linear when the answer is refused', async () => {
     script({ locked: false });
     await submit('approved');
+    expect(afterQ.cbs).toHaveLength(0);
+    await runAfter();
     expect(linear.commentAndRecord).not.toHaveBeenCalled();
   });
 });

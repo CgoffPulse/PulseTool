@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { q, qOne, tx } from '@/lib/db';
 import { requireUser } from '@/lib/session';
 import {
@@ -161,34 +162,39 @@ export async function sendForReview(input: {
   }
   if (refusal) return { ok: false, reason: refusal };
 
-  // After the commit, never inside it. This cannot throw: a Linear problem only
-  // leaves a warning on the calendar and never undoes the send.
+  // After the commit, never inside it, and after the response: the sender gets
+  // the link without waiting on Linear. Nothing in the callback can throw out of
+  // it; a Linear problem only leaves a warning on the calendar.
   const reviewUrl = `${appUrl}/review/${token}`;
-  try {
-    const [client, contact] = await Promise.all([
-      qOne<{ name: string }>('select name from public.clients where id = $1', [month.client_id]),
-      qOne<{ name: string | null }>('select name from command.client_users where id = $1', [
-        input.client_user_id,
-      ]),
-    ]);
-    if (client) {
-      const label = calendarLabel(month);
-      await commentAndRecord(month.id, {
-        clientName: client.name,
-        calendarLabel: label,
-        body: sentComment({
+  after(async () => {
+    try {
+      const [client, contact] = await Promise.all([
+        qOne<{ name: string }>('select name from public.clients where id = $1', [month.client_id]),
+        qOne<{ name: string | null }>('select name from command.client_users where id = $1', [
+          input.client_user_id,
+        ]),
+      ]);
+      if (client) {
+        const label = calendarLabel(month);
+        await commentAndRecord(month.id, {
           clientName: client.name,
           calendarLabel: label,
-          contactName: contact?.name?.trim() || null,
-          reviewUrl,
-          mintedBy: user.email,
-          mintedAt: now,
-        }),
-      });
+          body: sentComment({
+            clientName: client.name,
+            calendarLabel: label,
+            contactName: contact?.name?.trim() || null,
+            reviewUrl,
+            mintedBy: user.email,
+            mintedAt: now,
+          }),
+        });
+        // Refresh the page so a new warning shows without a manual reload.
+        revalidateCalendar(input.client_slug, input.month_slug);
+      }
+    } catch (err) {
+      console.error('linear comment on send skipped:', err instanceof Error ? err.message : 'unknown error');
     }
-  } catch (err) {
-    console.error('linear comment on send skipped:', err instanceof Error ? err.message : 'unknown error');
-  }
+  });
 
   revalidateCalendar(input.client_slug, input.month_slug);
   return { ok: true, reviewUrl };
