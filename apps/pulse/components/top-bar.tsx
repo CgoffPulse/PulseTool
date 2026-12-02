@@ -13,6 +13,7 @@ import {
   FolderGit2,
   Inbox,
   LayoutGrid,
+  LogOut,
   Megaphone,
   Menu,
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { BrandMark } from './brand-mark';
 import { cn } from '@/lib/utils';
+import { signOut } from '@/app/auth/actions';
 
 const PRIMARY_NAV: Array<{
   href: string;
@@ -155,7 +157,13 @@ const SECONDARY: SecondarySection[] = [
   },
 ];
 
-export function TopBar({ pendingApprovals = 0 }: { pendingApprovals?: number }) {
+export function TopBar({
+  pendingApprovals = 0,
+  userEmail = null,
+}: {
+  pendingApprovals?: number;
+  userEmail?: string | null;
+}) {
   const pathname = usePathname() ?? '/';
   const [mobileOpen, setMobileOpen] = useState(false);
   const [deptOpen, setDeptOpen] = useState(false);
@@ -258,6 +266,18 @@ export function TopBar({ pendingApprovals = 0 }: { pendingApprovals?: number }) 
           </div>
         </nav>
 
+        {userEmail && (
+          <div className="hidden shrink-0 items-center gap-2 md:flex" title={userEmail}>
+            <span
+              className="hidden max-w-[220px] truncate text-[11px] text-cream/70 xl:block"
+              title={userEmail}
+            >
+              {userEmail}
+            </span>
+            <SignOutButton />
+          </div>
+        )}
+
         <button
           type="button"
           aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
@@ -317,9 +337,35 @@ export function TopBar({ pendingApprovals = 0 }: { pendingApprovals?: number }) 
               </div>
             ))}
           </div>
+
+          {userEmail && (
+            <div className="mt-5 flex items-center justify-between gap-3 border-t border-cream/10 pt-5">
+              <span className="truncate text-[12px] text-cream/75">{userEmail}</span>
+              <SignOutButton />
+            </div>
+          )}
         </div>
       )}
     </header>
+  );
+}
+
+function SignOutButton() {
+  return (
+    <form
+      action={async () => {
+        await signOut();
+        window.location.assign('/sign-in');
+      }}
+    >
+      <button
+        type="submit"
+        className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-[11px] uppercase tracking-[0.08em] text-cream/70 transition-colors duration-150 hover:bg-cream/5 hover:text-cream"
+      >
+        <LogOut size={14} />
+        <span>Sign out</span>
+      </button>
+    </form>
   );
 }
 
