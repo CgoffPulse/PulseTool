@@ -167,6 +167,15 @@ pnpm --filter @pulse/pulse seed:calendars -- --remote
 
 Only do that with the owner's go.
 
+### Scale data (local only)
+
+```
+pnpm --filter @pulse/pulse seed:scale
+pnpm --filter @pulse/pulse seed:scale -- --tokens-out <file outside git>
+```
+
+Creates 15 content clients (`Scale Client 01` to `15`) with two contacts, 24 monthly calendars and two campaigns each, 18 to 24 posts per calendar, platforms, assets and review links with verdicts, then uploads one small image or video per calendar to the `creative` bucket. A client whose slug already exists is skipped, so a rerun adds nothing. It has no remote option: it refuses unless both `PG_URL` and `NEXT_PUBLIC_SUPABASE_URL` point at `127.0.0.1` or `localhost`. `--tokens-out` reissues the tokens of the active scale review links and writes the raw tokens to the file, so the review page can be opened. It needs `ffmpeg` for the sample files; without it every asset shows the placeholder.
+
 ## Before first production use
 
 - [ ] Apply migrations `0018` to `0020` (with the owner's go)
