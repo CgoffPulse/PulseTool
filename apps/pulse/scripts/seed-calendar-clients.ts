@@ -6,10 +6,12 @@
  *
  * Idempotent: a second run reports zero changes. One transaction, so a failure
  * writes nothing. Refuses to run against a non-local database unless run with
- * --remote.
+ * --remote. --dry-run runs the same transaction and report, then rolls back.
  *
  * Usage:
  *   pnpm --filter @pulse/pulse seed:calendars
+ *   pnpm --filter @pulse/pulse seed:calendars -- --dry-run
+ *   pnpm --filter @pulse/pulse seed:calendars -- --remote --dry-run   (production preview)
  *   pnpm --filter @pulse/pulse seed:calendars -- --remote   (production, with the owner's go)
  */
 import { config as loadEnv } from 'dotenv';
@@ -26,15 +28,19 @@ import {
   isOzarkName,
   isStorageSlug,
   mapLegacyPlatform,
+  parseSeedArgs,
+  runSeed,
+  summaryLine,
   type ClientRow,
 } from '../lib/social/seed-calendars';
 
 async function main() {
-  const remote = process.argv.includes('--remote');
+  const { remote, dryRun } = parseSeedArgs(process.argv.slice(2));
   const pgUrl = process.env.PG_URL;
   if (!pgUrl) throw new Error('PG_URL is not set. Add it to apps/pulse/.env.local.');
 
   console.log(`Target database host: ${hostOf(pgUrl)}`);
+  if (dryRun) console.log('Dry run: every change below is rolled back at the end.');
   if (!isLocalHost(pgUrl) && !remote) {
     console.error(
       'Refusing to run: PG_URL is not 127.0.0.1 or localhost. Pass --remote to seed a remote database.'
@@ -48,7 +54,7 @@ async function main() {
   let changes = 0;
   const attention: string[] = [];
 
-  await tx(async c => {
+  await runSeed(tx, dryRun, async c => {
     const { rows: all } = await c.query<ClientRow>(
       'select id, name, slug, archived from public.clients'
     );
@@ -159,7 +165,7 @@ async function main() {
     console.log('\nNeeds attention:');
     for (const a of attention) console.log(`  - ${a}`);
   }
-  console.log(`\nDone. ${changes} change${changes === 1 ? '' : 's'}.`);
+  console.log(`\n${summaryLine(changes, dryRun)}`);
   process.exit(0);
 }
 

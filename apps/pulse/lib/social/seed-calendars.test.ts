@@ -7,6 +7,9 @@ import {
   isOzarkName,
   isStorageSlug,
   mapLegacyPlatform,
+  parseSeedArgs,
+  runSeed,
+  summaryLine,
   type ClientRow,
 } from './seed-calendars';
 
@@ -109,5 +112,75 @@ describe('helpers', () => {
     expect(isOzarkName('ozark natural steak')).toBe(true);
     expect(isOzarkName('ONSC')).toBe(true);
     expect(isOzarkName('El Pueblito')).toBe(false);
+  });
+});
+
+describe('parseSeedArgs', () => {
+  it('reads --dry-run and --remote in any order and alone', () => {
+    expect(parseSeedArgs([])).toEqual({ remote: false, dryRun: false });
+    expect(parseSeedArgs(['--dry-run'])).toEqual({ remote: false, dryRun: true });
+    expect(parseSeedArgs(['--remote', '--dry-run'])).toEqual({ remote: true, dryRun: true });
+    expect(parseSeedArgs(['--dry-run', '--remote'])).toEqual({ remote: true, dryRun: true });
+  });
+});
+
+describe('runSeed', () => {
+  /** A stand-in for lib/db tx: records what it did, rolls back when the body throws. */
+  function fakeTx() {
+    const log: string[] = [];
+    const tx = async <T,>(fn: (c: string) => Promise<T>): Promise<T> => {
+      log.push('begin');
+      try {
+        const out = await fn('client');
+        log.push('commit');
+        return out;
+      } catch (err) {
+        log.push('rollback');
+        throw err;
+      }
+    };
+    return { tx, log };
+  }
+
+  it('commits and returns the report on a real run', async () => {
+    const { tx, log } = fakeTx();
+    const report = await runSeed(tx, false, async (c) => {
+      log.push(`write with ${c}`);
+      return 3;
+    });
+    expect(report).toBe(3);
+    expect(log).toEqual(['begin', 'write with client', 'commit']);
+  });
+
+  it('runs the same writes on a dry run, then rolls back and still returns the report', async () => {
+    const { tx, log } = fakeTx();
+    const report = await runSeed(tx, true, async (c) => {
+      log.push(`write with ${c}`);
+      return 3;
+    });
+    expect(report).toBe(3);
+    expect(log).toEqual(['begin', 'write with client', 'rollback']);
+  });
+
+  it('passes a real failure through on a dry run', async () => {
+    const { tx, log } = fakeTx();
+    await expect(
+      runSeed(tx, true, async () => {
+        throw new Error('duplicate slug');
+      }),
+    ).rejects.toThrow('duplicate slug');
+    expect(log).toEqual(['begin', 'rollback']);
+  });
+});
+
+describe('summaryLine', () => {
+  it('says what was written on a real run', () => {
+    expect(summaryLine(0, false)).toBe('Done. 0 changes.');
+    expect(summaryLine(1, false)).toBe('Done. 1 change.');
+  });
+
+  it('says nothing was written on a dry run', () => {
+    expect(summaryLine(4, true)).toBe('Dry run, nothing written. 4 changes would be made.');
+    expect(summaryLine(1, true)).toBe('Dry run, nothing written. 1 change would be made.');
   });
 });

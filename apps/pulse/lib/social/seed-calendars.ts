@@ -104,3 +104,42 @@ export function decideClientMatch(target: SeedClient, rows: ClientRow[]): Client
   if (bySlug.length === 1) return { action: 'use', row: bySlug[0], via: 'slug' };
   return { action: 'create' };
 }
+
+/** `--remote` allows a non-local database; `--dry-run` rolls everything back. */
+export function parseSeedArgs(argv: string[]): { remote: boolean; dryRun: boolean } {
+  return { remote: argv.includes('--remote'), dryRun: argv.includes('--dry-run') };
+}
+
+class DryRunRollback<T> extends Error {
+  constructor(readonly report: T) {
+    super('dry run rollback');
+  }
+}
+
+/**
+ * Runs `body` in one transaction. A dry run makes exactly the same writes and
+ * reads, then rolls back by throwing past the transaction, and still returns
+ * the report. A real failure is passed through either way.
+ */
+export async function runSeed<C, T>(
+  tx: <R>(fn: (c: C) => Promise<R>) => Promise<R>,
+  dryRun: boolean,
+  body: (c: C) => Promise<T>,
+): Promise<T> {
+  try {
+    return await tx(async (c) => {
+      const report = await body(c);
+      if (dryRun) throw new DryRunRollback(report);
+      return report;
+    });
+  } catch (err) {
+    if (err instanceof DryRunRollback) return err.report as T;
+    throw err;
+  }
+}
+
+/** The last line of the seed output. */
+export function summaryLine(changes: number, dryRun: boolean): string {
+  const n = `${changes} change${changes === 1 ? '' : 's'}`;
+  return dryRun ? `Dry run, nothing written. ${n} would be made.` : `Done. ${n}.`;
+}
