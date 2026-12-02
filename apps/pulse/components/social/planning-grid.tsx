@@ -11,6 +11,7 @@ import {
   type Person,
   type Pillar,
   type Post,
+  type PostPlatform,
   type PostStatus,
   type ShootTemplate,
   type ShootWithTemplate,
@@ -22,11 +23,14 @@ import {
   createPost,
   createShoot,
   deletePost,
+  markPlatformPosted,
+  setPostPlatforms,
   updatePost,
   updateShoot,
 } from '@/lib/social/actions';
 import { AiCaptionHelper } from './ai-caption-helper';
 import { cn } from '@/lib/social/utils';
+import { PLATFORMS } from '@/lib/social/platforms';
 
 const CELL =
   'w-full rounded-md border border-transparent bg-transparent px-2.5 py-2 text-sm text-charcoal placeholder:text-charcoal/35 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20 transition-colors duration-fast';
@@ -47,6 +51,7 @@ export function PlanningGrid({
   monthSlug,
   monthId,
   posts: initialPosts,
+  postPlatforms = [],
   shoots,
   templates,
   clientId,
@@ -56,6 +61,7 @@ export function PlanningGrid({
   monthSlug: string;
   monthId: string;
   posts: Post[];
+  postPlatforms?: PostPlatform[];
   shoots: ShootWithTemplate[];
   templates: ShootTemplate[];
   clientId?: string | null;
@@ -90,6 +96,31 @@ export function PlanningGrid({
   const onPatch = (id: string, patch: Partial<Post>) => {
     start(async () => {
       await updatePost({ id, client_slug: clientSlug, month_slug: monthSlug, patch });
+      router.refresh();
+    });
+  };
+
+  const onSetPlatforms = (post_id: string, platforms: string[]) => {
+    start(async () => {
+      await setPostPlatforms({
+        post_id,
+        platforms,
+        client_slug: clientSlug,
+        month_slug: monthSlug,
+      });
+      router.refresh();
+    });
+  };
+
+  const onTogglePosted = (post_id: string, platform: string, posted: boolean) => {
+    start(async () => {
+      await markPlatformPosted({
+        post_id,
+        platform,
+        posted,
+        client_slug: clientSlug,
+        month_slug: monthSlug,
+      });
       router.refresh();
     });
   };
@@ -170,6 +201,7 @@ export function PlanningGrid({
                 <th className="px-3 py-3 text-left font-semibold">Pillar</th>
                 <th className="px-3 py-3 text-left font-semibold">Type</th>
                 <th className="px-3 py-3 text-left font-semibold">Description / hook</th>
+                <th className="px-3 py-3 text-left font-semibold">Platforms</th>
                 <th className="px-3 py-3 text-left font-semibold">Shoot</th>
                 <th className="px-3 py-3 text-left font-semibold">Status</th>
                 <th className="px-3 py-3"></th>
@@ -178,7 +210,7 @@ export function PlanningGrid({
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-6 py-20 text-center text-sm text-charcoal/55">
+                  <td colSpan={10} className="px-6 py-20 text-center text-sm text-charcoal/55">
                     {sortedPosts.length === 0 ? (
                       <>
                         <CalendarDays
@@ -202,6 +234,11 @@ export function PlanningGrid({
                       key={p.id}
                       post={p}
                       shoots={shoots}
+                      platformRows={postPlatforms.filter(r => r.post_id === p.id)}
+                      onSetPlatforms={names => onSetPlatforms(p.id, names)}
+                      onTogglePosted={(platform, posted) =>
+                        onTogglePosted(p.id, platform, posted)
+                      }
                       onPatch={patch => onPatch(p.id, patch)}
                       onDelete={() => onDelete(p.id)}
                       showDate={i === 0}
@@ -263,6 +300,9 @@ function FilterToggle({
 function PostRow({
   post,
   shoots,
+  platformRows,
+  onSetPlatforms,
+  onTogglePosted,
   onPatch,
   onDelete,
   showDate,
@@ -270,6 +310,9 @@ function PostRow({
 }: {
   post: Post;
   shoots: ShootWithTemplate[];
+  platformRows: PostPlatform[];
+  onSetPlatforms: (platforms: string[]) => void;
+  onTogglePosted: (platform: string, posted: boolean) => void;
   onPatch: (patch: Partial<Post>) => void;
   onDelete: () => void;
   showDate: boolean;
@@ -361,6 +404,13 @@ function PostRow({
           onChange={v => onPatch({ asset_url: v })}
         />
       </td>
+      <td className="px-2 py-3 align-middle min-w-[200px]">
+        <PlatformsCell
+          rows={platformRows}
+          onSet={onSetPlatforms}
+          onTogglePosted={onTogglePosted}
+        />
+      </td>
       <td className="px-2 py-3 align-middle min-w-[180px]">
         <select
           className={CELL}
@@ -394,6 +444,68 @@ function PostRow({
         </button>
       </td>
     </tr>
+  );
+}
+
+function PlatformsCell({
+  rows,
+  onSet,
+  onTogglePosted,
+}: {
+  rows: PostPlatform[];
+  onSet: (platforms: string[]) => void;
+  onTogglePosted: (platform: string, posted: boolean) => void;
+}) {
+  const selected = rows.map(r => r.platform);
+  const byName = new Map(rows.map(r => [r.platform, r]));
+  const toggle = (name: string) => {
+    onSet(
+      selected.includes(name)
+        ? selected.filter(n => n !== name)
+        : [...selected, name]
+    );
+  };
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap gap-1">
+        {PLATFORMS.map(name => {
+          const on = selected.includes(name);
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(name)}
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-[11px] transition-colors duration-fast',
+                on
+                  ? 'border-green-deep bg-green-deep text-cream'
+                  : 'border-cream-dk text-charcoal/55 hover:border-amber-mid hover:text-charcoal'
+              )}
+            >
+              {name}
+            </button>
+          );
+        })}
+      </div>
+      {rows.length > 0 && (
+        <div className="space-y-0.5">
+          {rows.map(r => (
+            <label
+              key={r.id}
+              className="flex items-center gap-1.5 text-[11px] text-charcoal/70"
+            >
+              <input
+                type="checkbox"
+                checked={byName.get(r.platform)?.posted_at != null}
+                onChange={e => onTogglePosted(r.platform, e.target.checked)}
+              />
+              <span>{r.platform} posted</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

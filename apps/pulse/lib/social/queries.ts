@@ -11,6 +11,7 @@ import type {
   Person,
   PersonRole,
   Post,
+  PostPlatform,
   RecurringExpectation,
   Shoot,
   ShootTemplate,
@@ -261,6 +262,24 @@ export async function listPosts(month_id: string): Promise<Post[]> {
     .order('sort_index', { ascending: true });
   if (error) throw error;
   return (data ?? []) as Post[];
+}
+
+export async function listPostPlatforms(month_id: string): Promise<PostPlatform[]> {
+  const sb = supabaseServer();
+  const { data: posts, error: postsError } = await sb
+    .from('posts')
+    .select('id')
+    .eq('month_id', month_id);
+  if (postsError) throw postsError;
+  const ids = (posts ?? []).map(p => p.id as string);
+  if (ids.length === 0) return [];
+  const { data, error } = await sb
+    .from('post_platforms')
+    .select('id, post_id, platform, posted_at')
+    .in('post_id', ids)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as PostPlatform[];
 }
 
 export async function listCaptureItems(shoot_id: string): Promise<CaptureItem[]> {

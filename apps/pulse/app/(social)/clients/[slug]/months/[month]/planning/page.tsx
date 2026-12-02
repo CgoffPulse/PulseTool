@@ -4,6 +4,7 @@ import {
   getClientBySlug,
   listHolidays,
   listPeople,
+  listPostPlatforms,
   listShootTemplates,
 } from '@/lib/social/queries';
 import { monthSlugToIso } from '@/lib/social/utils';
@@ -28,6 +29,7 @@ export default async function PlanningPage({
   const templates = await listShootTemplates();
   const holidays = await listHolidays();
   const people = await listPeople();
+  const postPlatforms = await listPostPlatforms(ctx.month.id);
 
   // Build the var bundles the month drafter sends to Voice.
   const pillarMix = formatPillarMix(ctx.strategic_frame);
@@ -58,6 +60,7 @@ export default async function PlanningPage({
           monthSlug={month}
           monthId={ctx.month.id}
           posts={ctx.posts}
+          postPlatforms={postPlatforms}
           shoots={ctx.shoots}
           templates={templates}
           clientId={client.id}

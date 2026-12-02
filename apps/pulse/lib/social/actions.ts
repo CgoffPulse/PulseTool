@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from './supabase/server';
+import { PLATFORMS } from './platforms';
 import type {
   ContentType,
   Pillar,
@@ -74,6 +75,64 @@ export async function updatePost(input: {
   }
   const { error } = await sb.from('posts').update(patch).eq('id', input.id);
   if (error) throw error;
+  revalidateMonth(input.client_slug, input.month_slug);
+}
+
+export async function setPostPlatforms(input: {
+  post_id: string;
+  platforms: string[];
+  client_slug: string;
+  month_slug: string;
+}): Promise<void> {
+  const allowed: readonly string[] = PLATFORMS;
+  for (const name of input.platforms) {
+    if (!allowed.includes(name)) throw new Error(`Unknown platform: ${name}`);
+  }
+  const wanted = Array.from(new Set(input.platforms));
+  const sb = supabaseServer();
+  const { data: existing, error: readError } = await sb
+    .from('post_platforms')
+    .select('platform')
+    .eq('post_id', input.post_id);
+  if (readError) throw readError;
+  const have = new Set((existing ?? []).map(r => r.platform as string));
+  const toRemove = [...have].filter(name => !wanted.includes(name));
+  const toAdd = wanted.filter(name => !have.has(name));
+  if (toRemove.length > 0) {
+    const { error } = await sb
+      .from('post_platforms')
+      .delete()
+      .eq('post_id', input.post_id)
+      .in('platform', toRemove);
+    if (error) throw error;
+  }
+  if (toAdd.length > 0) {
+    const { error } = await sb
+      .from('post_platforms')
+      .insert(toAdd.map(platform => ({ post_id: input.post_id, platform })));
+    if (error) throw error;
+  }
+  revalidateMonth(input.client_slug, input.month_slug);
+}
+
+export async function markPlatformPosted(input: {
+  post_id: string;
+  platform: string;
+  posted: boolean;
+  client_slug: string;
+  month_slug: string;
+}): Promise<void> {
+  const sb = supabaseServer();
+  const { data, error } = await sb
+    .from('post_platforms')
+    .update({ posted_at: input.posted ? new Date().toISOString() : null })
+    .eq('post_id', input.post_id)
+    .eq('platform', input.platform)
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error(`Post is not on platform: ${input.platform}`);
+  }
   revalidateMonth(input.client_slug, input.month_slug);
 }
 
