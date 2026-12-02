@@ -84,9 +84,13 @@ async function main() {
     .sort();
   const targets = argFile ? [path.basename(argFile)] : files;
 
+  const connectionString = getConnectionString();
+  // Local Supabase Postgres does not speak SSL; every other host keeps it.
+  const host = new URL(connectionString).hostname;
+  const isLocal = host === '127.0.0.1' || host === 'localhost';
   const client = new Client({
-    connectionString: getConnectionString(),
-    ssl: { rejectUnauthorized: false },
+    connectionString,
+    ssl: isLocal ? false : { rejectUnauthorized: false },
   });
   await client.connect();
   try {
