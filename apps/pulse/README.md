@@ -66,16 +66,76 @@ Google sign in needs credentials the local stack lacks. Set `DEV_AUTH_EMAIL` to 
 
 ## Environment variables
 
-| Variable | Purpose |
-| --- | --- |
-| `PG_URL` | Direct Postgres connection string |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase API URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service role key. Signing and uploads degrade without it |
-| `NEXT_PUBLIC_APP_URL` | Base URL every review link is built from |
-| `LINEAR_API_KEY` | Personal Linear API key. Unset means calendar comments are skipped with a warning |
-| `CRON_SECRET` | Shared secret for `/api/cron/*` |
-| `DEV_AUTH_EMAIL` | Local only. Stands in for a Google session on localhost and is ignored everywhere else |
+Every variable the app, its scripts and `packages/db/scripts` read. Never commit values. Meta page tokens are also read from env var names stored in the database (`access_token_ref`).
+
+**Core**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `PG_URL` | Required | Direct Postgres connection string. Nothing that reads the database works without it |
+| `NEXT_PUBLIC_SUPABASE_URL` | Required | Supabase API URL. Sign in, storage and signed URLs fail without it |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required | Supabase anon key. Browser and session clients fail without it |
+| `SUPABASE_SERVICE_ROLE_KEY` | Required | Service role key. Signing and uploads degrade without it |
+| `NEXT_PUBLIC_APP_URL` | Required | Base URL every review link is built from. Links point at the wrong host without it |
+| `CRON_SECRET` | Required | Bearer secret for `/api/cron/*`. If unset the cron routes accept any request, so production must set it |
+
+**Auth**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `DEV_AUTH_EMAIL` | Local only | Stands in for a Google session on localhost. Ignored in production and on any non-localhost host |
+
+**Social and review**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `LINEAR_API_KEY` | Required | Personal Linear API key. Without it calendar comments are skipped with a warning |
+
+**Voice gateway and AI**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `VOICE_GATEWAY_URL` | Optional | Voice gateway base URL. Without it AI output falls back to stub text |
+| `VOICE_GATEWAY_TOKEN` | Optional | Token the app sends to the gateway. Without it AI output falls back to stub text |
+| `VOICE_GATEWAY_INTERNAL_TOKEN` | Optional | Service token guarding `/api/llm/run` and `/api/llm/structured`. Without it those routes are unconfigured |
+| `ANTHROPIC_API_KEY` | Optional | Anthropic key for direct model calls. Features that call Claude directly fail without it |
+
+**Analytics and Meta**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `GA4_SERVICE_ACCOUNT_B64` | Optional | Base64 service account JSON. The GA4 ingest cron skips without it |
+| `META_APP_ID` | Optional | Meta app id. The Meta connect flow fails without it |
+| `META_APP_SECRET` | Optional | Meta app secret. The Meta connect flow fails without it |
+| `META_REDIRECT_URI` | Optional | Meta OAuth callback URL. The Meta connect flow fails without it |
+
+**Dev monitor, GitHub and Vercel**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `DEV_PROJECTS_ROOT` | Local only | Folder the dev project discovery page scans. The page shows setup help without it |
+| `GITHUB_TOKEN` | Optional | GitHub API token. GitHub polling and monitors fail without it |
+| `GITHUB_WEBHOOK_SECRET` | Optional | Verifies GitHub webhooks. Webhook deliveries are rejected without it |
+| `VERCEL_TOKEN` | Optional | Vercel API token. Deploy monitors fail without it |
+| `VERCEL_TEAM_ID` | Optional | Vercel team scope for API calls. Team-scoped lookups fail without it |
+| `VERCEL_WEBHOOK_SECRET` | Optional | Verifies Vercel webhooks. Webhook deliveries are rejected without it |
+
+**Sister-tool URLs**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SOCIAL_URL` | Optional | Outbound link and health ping for the social tool. Link and ping are skipped without it |
+| `NEXT_PUBLIC_DEV_URL` | Optional | Outbound link and health ping for the dev tool. Link and ping are skipped without it |
+| `NEXT_PUBLIC_CRM_URL` | Optional | Outbound link and health ping for the CRM. Link and ping are skipped without it |
+| `NEXT_PUBLIC_VOICE_URL` | Optional | Outbound link and health ping for voice. Link and ping are skipped without it |
+| `NEXT_PUBLIC_ANALYTICS_URL` | Optional | Outbound link and health ping for analytics. Link and ping are skipped without it |
+
+**Scripts and tests**
+
+| Variable | Status | What breaks without it |
+| --- | --- | --- |
+| `SUPABASE_DB_PASSWORD` | Optional | Used with the Supabase URL by `packages/db` apply-migrations when `PG_URL` is unset |
+| `TZ` | Local only | Read only by tests that pin a time zone. Nothing in production needs it |
 
 ## Auth and public paths
 
@@ -99,7 +159,7 @@ pnpm --filter @pulse/pulse seed:calendars
 
 The script creates or updates El Pueblito, Michelle Brock and Dough Nation Pizza with the `content` service line, adds one contact each (Agustin Olivarez, Michelle Brock, Larry Lundeen, no email), archives any Ozark Natural Steak Co client and backfills `post_platforms` from the legacy `posts.platform` column. It runs in one transaction and a second run changes nothing. It never renames an existing slug and prints anything that needs a hand fix.
 
-It prints the target database host first and refuses to run unless that host is `127.0.0.1` or `localhost`. To seed a remote database, pass `--remote`:
+It prints the resolved target host and port first (never credentials) and refuses to run unless that host is `127.0.0.1` or `localhost`. A `PG_URL` with a `host`, `hostaddr` or `port` query parameter is always refused without `--remote`, because the driver lets those override the URL host. To seed a remote database, pass `--remote`:
 
 ```
 pnpm --filter @pulse/pulse seed:calendars -- --remote
@@ -112,8 +172,10 @@ Only do that with the owner's go.
 - [ ] Apply migrations `0018` to `0020` (with the owner's go)
 - [ ] Create the private `creative` bucket with the 200 MiB limit and the allowed types
 - [ ] Set `SUPABASE_SERVICE_ROLE_KEY` (signing and uploads degrade without it)
+- [ ] Set `CRON_SECRET` (without it the cron routes accept any request)
 - [ ] Set `NEXT_PUBLIC_APP_URL` to `https://calendar.pulsecommunityagency.com` and attach the domain
 - [ ] Set `LINEAR_API_KEY`
+- [ ] Confirm `PG_URL` points at the intended database before `--remote`
 - [ ] Run the seed with `--remote`
 
 ## Legacy directories

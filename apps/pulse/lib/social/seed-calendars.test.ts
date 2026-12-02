@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SEED_CLIENTS,
   decideClientMatch,
+  hostOf,
   isLocalHost,
   isOzarkName,
   isStorageSlug,
@@ -36,12 +37,43 @@ describe('mapLegacyPlatform', () => {
 });
 
 describe('isLocalHost', () => {
-  it('accepts only 127.0.0.1 and localhost', () => {
+  it('accepts plain 127.0.0.1 and localhost', () => {
     expect(isLocalHost('postgresql://a:b@127.0.0.1:56322/postgres')).toBe(true);
     expect(isLocalHost('postgresql://a:b@localhost:5432/db')).toBe(true);
+    expect(isLocalHost('postgresql://a:b@localhost/db?sslmode=disable')).toBe(true);
+  });
+  it('refuses remote and lookalike hosts', () => {
     expect(isLocalHost('postgresql://x:y@example.invalid:5432/db')).toBe(false);
+    expect(isLocalHost('postgresql://a:b@localhost.attacker/db')).toBe(false);
     expect(isLocalHost('postgresql://a:b@db.localhost.evil.com:5432/db')).toBe(false);
+  });
+  it('refuses a host, hostaddr or port override in the query', () => {
+    expect(isLocalHost('postgresql://u:p@localhost/db?host=prod.example.com')).toBe(false);
+    expect(isLocalHost('postgresql://u:p@localhost/db?hostaddr=10.0.0.5')).toBe(false);
+    expect(isLocalHost('postgresql://u:p@localhost/db?port=6543')).toBe(false);
+    expect(isLocalHost('postgresql://u:p@localhost/db?sslmode=disable&HOST=x')).toBe(false);
+  });
+  it('refuses userinfo tricks, IPv6 and unparseable values', () => {
+    expect(isLocalHost('postgresql://a@localhost:x@evil.com/db')).toBe(false);
+    expect(isLocalHost('postgresql://a:b@[::1]:5432/db')).toBe(false);
     expect(isLocalHost('not a url')).toBe(false);
+    expect(isLocalHost('')).toBe(false);
+  });
+});
+
+describe('hostOf', () => {
+  it('prints the resolved host and port without credentials', () => {
+    const out = hostOf('postgresql://secretuser:secretpw@127.0.0.1:56322/postgres');
+    expect(out).toBe('127.0.0.1:56322');
+    expect(out).not.toContain('secret');
+  });
+  it('prints the resolved host when the query overrides it', () => {
+    expect(hostOf('postgresql://u:p@localhost/db?host=prod.example.com&port=6543')).toBe(
+      'prod.example.com:6543'
+    );
+  });
+  it('does not echo an unparseable value', () => {
+    expect(hostOf('not a url with secret')).toBe('(unparseable PG_URL)');
   });
 });
 

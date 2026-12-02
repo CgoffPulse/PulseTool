@@ -1,3 +1,4 @@
+import { parse } from 'pg-connection-string';
 import { PLATFORMS } from './platforms';
 
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
@@ -26,22 +27,43 @@ export function isStorageSlug(slug: string): boolean {
   return SLUG.test(slug);
 }
 
-/** The script only writes to a local database unless told otherwise. */
-export function isLocalHost(pgUrl: string): boolean {
+/** Query keys that make the driver connect somewhere other than the URL host. */
+const OVERRIDE_KEYS = ['host', 'hostaddr', 'port'];
+
+function hasOverride(pgUrl: string): boolean {
+  const q = pgUrl.indexOf('?');
+  if (q === -1) return false;
+  const keys = Array.from(new URLSearchParams(pgUrl.slice(q + 1)).keys());
+  return keys.some(k => OVERRIDE_KEYS.includes(k.toLowerCase()));
+}
+
+/** Resolves the target exactly as the pg driver does, or null if it cannot. */
+function resolveTarget(pgUrl: string): { host: string; port: string } | null {
+  if (!/^postgres(ql)?:\/\//i.test(pgUrl)) return null;
   try {
-    const host = new URL(pgUrl).hostname;
-    return host === '127.0.0.1' || host === 'localhost';
+    const cfg = parse(pgUrl);
+    if (!cfg.host) return null;
+    return { host: String(cfg.host), port: cfg.port ? String(cfg.port) : '5432' };
   } catch {
-    return false;
+    return null;
   }
 }
 
+/**
+ * The script only writes to a local database unless told otherwise. A URL with
+ * a host, hostaddr or port query parameter is refused outright: the driver lets
+ * those override the URL host.
+ */
+export function isLocalHost(pgUrl: string): boolean {
+  if (hasOverride(pgUrl)) return false;
+  const t = resolveTarget(pgUrl);
+  return t !== null && (t.host === '127.0.0.1' || t.host === 'localhost');
+}
+
+/** Resolved host and port for display. Never includes credentials. */
 export function hostOf(pgUrl: string): string {
-  try {
-    return new URL(pgUrl).host;
-  } catch {
-    return '(unparseable PG_URL)';
-  }
+  const t = resolveTarget(pgUrl);
+  return t ? `${t.host}:${t.port}` : '(unparseable PG_URL)';
 }
 
 const PLATFORM_ALIASES: Record<string, (typeof PLATFORMS)[number]> = {
