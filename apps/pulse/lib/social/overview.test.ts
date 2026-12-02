@@ -6,7 +6,7 @@ import {
   calendarHref,
   type OverviewInput,
 } from './overview';
-import type { MonthRow, Post, PostPlatform, ReviewLink, ReviewVerdict } from './types';
+import type { MonthRow, ReviewLink, ReviewVerdict } from './types';
 
 // 2026-12-03 is a Thursday. Fri 4, Mon 7, Tue 8, Wed 9.
 const THU = new Date(2026, 11, 3, 10, 0, 0);
@@ -50,31 +50,11 @@ function link(over: Partial<ReviewLink> = {}): ReviewLink {
   };
 }
 
-function post(id: string, month_id = 'm1'): Post {
-  return {
-    id,
-    month_id,
-    post_date: '2026-12-10',
-    post_time: null,
-    platform: null,
-    pillar: null,
-    content_type: 'photo',
-    description: null,
-    shoot_id: null,
-    status: 'planned',
-    asset_ready: false,
-    asset_url: null,
-    owner_person_id: null,
-    sort_index: 0,
-  };
-}
-
 function input(over: Partial<OverviewInput> = {}): OverviewInput {
   return {
     clients: [{ id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] }],
     months: [month()],
-    posts: [],
-    platforms: [],
+    counts: [],
     links: [],
     verdicts: [],
     ...over,
@@ -179,14 +159,14 @@ describe('buildOverview', () => {
     expect(beta.overdue).toBe(false);
   });
 
-  it('counts posts, not platform rows', () => {
-    const platforms: PostPlatform[] = [
-      { id: 'a', post_id: 'p1', platform: 'instagram', posted_at: FRI.toISOString() },
-      { id: 'b', post_id: 'p1', platform: 'facebook', posted_at: FRI.toISOString() },
-      { id: 'c', post_id: 'p2', platform: 'instagram', posted_at: null },
-    ];
+  it('reads post and posted counts for the calendar from its own counts row', () => {
     const [row] = buildOverview(
-      input({ posts: [post('p1'), post('p2'), post('p3', 'other')], platforms }),
+      input({
+        counts: [
+          { month_id: 'm1', posts: 2, posted: 1, partially: 1 },
+          { month_id: 'other', posts: 9, posted: 9, partially: 0 },
+        ],
+      }),
       MON,
     );
     expect(row.posts).toBe(2);
@@ -233,6 +213,30 @@ describe('buildOverview', () => {
       NEXT_WED,
     );
     expect(row.businessDaysOutstanding).toBe(3);
+  });
+});
+
+describe('buildOverview visibility', () => {
+  const camp = (over: Partial<MonthRow>) =>
+    month({ id: 'camp', kind: 'campaign', name: 'Push', range_start: '2026-11-01', ...over });
+
+  it('shows a campaign still in range', () => {
+    const rows = buildOverview(input({ months: [camp({ range_end: '2026-12-20' })] }), MON);
+    expect(rows.some((r) => r.monthId === 'camp')).toBe(true);
+  });
+  it('hides an ended campaign that is not waiting', () => {
+    const rows = buildOverview(input({ months: [camp({ range_end: '2026-11-30' })] }), MON);
+    expect(rows.some((r) => r.monthId === 'camp')).toBe(false);
+  });
+  it('shows an ended campaign still waiting on the client', () => {
+    const rows = buildOverview(
+      input({
+        months: [camp({ range_end: '2026-11-30' })],
+        links: [link({ artifact_id: 'camp' })],
+      }),
+      MON,
+    );
+    expect(rows.find((r) => r.monthId === 'camp')?.state).toBe('sent_for_review');
   });
 });
 

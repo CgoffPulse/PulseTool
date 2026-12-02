@@ -25,7 +25,8 @@ function Outstanding({ row }: { row: OverviewRow }) {
 }
 
 export default async function CalendarsPage() {
-  const rows = buildOverview(await listOverviewInput(), new Date());
+  const today = new Date();
+  const rows = buildOverview(await listOverviewInput(today), today);
   const waiting = rows.filter((r) => r.businessDaysOutstanding !== null);
   const overdue = waiting.filter((r) => r.overdue).length;
 

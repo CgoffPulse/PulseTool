@@ -1,11 +1,10 @@
+import { format } from 'date-fns';
 import { q, qOne } from '@/lib/db';
 import { hashToken, isWellFormedToken } from './tokens';
 import type {
   CalendarSnapshot,
   ClientContact,
   MonthRow,
-  Post,
-  PostPlatform,
   ReviewLink,
   ReviewVerdict,
 } from './types';
@@ -213,11 +212,13 @@ export async function listApprovedCalendarsForContact(client_user_id: string): P
 }
 
 /**
- * Everything the calendars overview needs, in six queries however many clients
- * and calendars there are. Months are loaded for content clients only; posts,
- * links and verdicts follow from those month ids.
+ * Everything the calendars overview needs, in five queries however many clients
+ * and calendars there are. Months are bounded in SQL to what the page shows:
+ * monthly from `today`'s month onward, campaigns still in range, and any
+ * calendar whose newest live review link has no verdict. Post and posted counts
+ * are aggregated in SQL with the same rules as `postedCounts`.
  */
-export async function listOverviewInput(): Promise<OverviewInput> {
+export async function listOverviewInput(today: Date): Promise<OverviewInput> {
   const clients = await q<OverviewInput['clients'][number]>(
     `select id, name, slug, service_lines
        from public.clients
@@ -226,26 +227,56 @@ export async function listOverviewInput(): Promise<OverviewInput> {
   );
   const clientIds = clients.map((c) => c.id);
   if (clientIds.length === 0) {
-    return { clients, months: [], posts: [], platforms: [], links: [], verdicts: [] };
+    return { clients, months: [], counts: [], links: [], verdicts: [] };
   }
 
+  const todayIso = format(today, 'yyyy-MM-dd');
+  const monthStart = `${todayIso.slice(0, 7)}-01`;
+
   const months = await q<MonthRow>(
-    `select id, client_id, month::text as month, cadence_override, status, kind, name,
-            range_start::text as range_start, range_end::text as range_end,
-            anchor_date::text as anchor_date, sent_at::text as sent_at, built_by, review_due_day, linear_warning
-       from public.months
-      where client_id = any($1)
-      order by month`,
-    [clientIds],
+    `select m.id, m.client_id, m.month::text as month, m.cadence_override, m.status, m.kind, m.name,
+            m.range_start::text as range_start, m.range_end::text as range_end,
+            m.anchor_date::text as anchor_date, m.sent_at::text as sent_at, m.built_by,
+            m.review_due_day, m.linear_warning
+       from public.months m
+      where m.client_id = any($1)
+        and (
+          (m.kind = 'monthly' and m.month >= $2::date)
+          or (m.kind = 'campaign' and (m.range_end is null or m.range_end >= $3::date))
+          or exists (
+            select 1
+              from (
+                select t.id
+                  from command.portal_tokens t
+                 where t.purpose = 'approval'
+                   and t.artifact_kind = 'calendar'
+                   and t.artifact_id = m.id
+                   and t.revoked_at is null
+                 order by t.created_at desc
+                 limit 1
+              ) l
+             where not exists (select 1 from command.review_verdicts v where v.portal_token_id = l.id)
+          )
+        )
+      order by m.month`,
+    [clientIds, monthStart, todayIso],
   );
   const monthIds = months.map((m) => m.id);
 
-  const [posts, linkRows] = await Promise.all([
-    q<Post>(
-      `select id, month_id, post_date::text as post_date, post_time, platform, pillar, content_type,
-              description, shoot_id, status, asset_ready, asset_url, owner_person_id, sort_index
-         from public.posts
-        where month_id = any($1)`,
+  const [counts, linkRows] = await Promise.all([
+    q<OverviewInput['counts'][number]>(
+      `select p.month_id,
+              count(*)::int as posts,
+              (count(*) filter (where s.total > 0 and s.posted = s.total))::int as posted,
+              (count(*) filter (where s.posted > 0 and s.posted < s.total))::int as partially
+         from public.posts p
+         left join lateral (
+           select count(*) as total, count(pp.posted_at) as posted
+             from public.post_platforms pp
+            where pp.post_id = p.id
+         ) s on true
+        where p.month_id = any($1)
+        group by p.month_id`,
       [monthIds],
     ),
     q<LinkRow>(
@@ -260,20 +291,12 @@ export async function listOverviewInput(): Promise<OverviewInput> {
   ]);
   const links = linkRows.map(toReviewLink);
 
-  const [platforms, verdictRows] = await Promise.all([
-    q<PostPlatform>(
-      `select id, post_id, platform, posted_at::text as posted_at
-         from public.post_platforms
-        where post_id = any($1)`,
-      [posts.map((p) => p.id)],
-    ),
-    q<VerdictRow>(
-      `select id, portal_token_id, verdict, responder_name, note, responded_at
-         from command.review_verdicts
-        where portal_token_id = any($1)`,
-      [links.map((l) => l.id)],
-    ),
-  ]);
+  const verdictRows = await q<VerdictRow>(
+    `select id, portal_token_id, verdict, responder_name, note, responded_at
+       from command.review_verdicts
+      where portal_token_id = any($1)`,
+    [links.map((l) => l.id)],
+  );
 
-  return { clients, months, posts, platforms, links, verdicts: verdictRows.map(toReviewVerdict) };
+  return { clients, months, counts, links, verdicts: verdictRows.map(toReviewVerdict) };
 }

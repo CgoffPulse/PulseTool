@@ -1,15 +1,14 @@
 import { differenceInBusinessDays, format, parseISO, startOfMonth } from 'date-fns';
 import { calendarLabel, calendarState, type CalendarState } from './review';
-import { postedCounts } from './platforms';
-import type { CalendarKind, MonthRow, Post, PostPlatform, ReviewLink, ReviewVerdict } from './types';
+import type { CalendarKind, MonthRow, ReviewLink, ReviewVerdict } from './types';
 
 export const REVIEW_WINDOW_BUSINESS_DAYS = 3;
 
 export interface OverviewInput {
   clients: Array<{ id: string; name: string; slug: string; service_lines: string[] }>;
   months: MonthRow[];
-  posts: Post[];
-  platforms: PostPlatform[];
+  /** Per month, grouped in SQL with the same rules as `postedCounts`. */
+  counts: Array<{ month_id: string; posts: number; posted: number; partially: number }>;
   links: ReviewLink[];
   verdicts: ReviewVerdict[];
 }
@@ -71,8 +70,7 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
 
   const clients = input.clients.filter((c) => c.service_lines.includes('content'));
   const linksByMonth = group(input.links, (l) => l.artifact_id);
-  const postsByMonth = group(input.posts, (p) => p.month_id);
-  const platformsByPost = group(input.platforms, (p) => p.post_id);
+  const countsByMonth = new Map(input.counts.map((c) => [c.month_id, c]));
   const verdictByLink = new Map<string, ReviewVerdict>();
   for (const v of input.verdicts) {
     const cur = verdictByLink.get(v.portal_token_id);
@@ -100,9 +98,7 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
       // A late answer from the past must stay visible until it arrives.
       if (!current && !waiting) continue;
 
-      const monthPosts = postsByMonth.get(month.id) ?? [];
-      const monthPlatforms = monthPosts.flatMap((p) => platformsByPost.get(p.id) ?? []);
-      const counts = postedCounts(monthPosts, monthPlatforms);
+      const counts = countsByMonth.get(month.id) ?? { posts: 0, posted: 0 };
       const outstanding = waiting && link ? businessDaysBetween(parseISO(link.created_at), today) : null;
 
       rows.push({
