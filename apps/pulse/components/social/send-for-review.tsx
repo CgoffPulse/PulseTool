@@ -6,6 +6,7 @@ import type { CalendarState } from '@/lib/social/review';
 import type { ClientContact } from '@/lib/social/types';
 import {
   createClientContact,
+  retryLinearComment,
   revokeReviewLink,
   sendForReview,
 } from '@/lib/social/review-actions';
@@ -35,6 +36,7 @@ export function SendForReview({
   activeLinkId,
   activeLinkExpires,
   sameMaker,
+  linearWarning,
 }: {
   monthId: string;
   clientId: string;
@@ -49,6 +51,8 @@ export function SendForReview({
   activeLinkExpires: string | null;
   /** The signed in person is also the one who built the calendar. */
   sameMaker: boolean;
+  /** Why the last Linear comment failed, or null when it did not. */
+  linearWarning: string | null;
 }) {
   const [contacts, setContacts] = useState(initialContacts);
   const [contactId, setContactId] = useState(initialContacts[0]?.id ?? '');
@@ -112,6 +116,17 @@ export function SendForReview({
         setReviewUrl(null);
       } catch {
         setMessage('Could not revoke that link.');
+      }
+    });
+  };
+
+  const retry = () => {
+    setMessage(null);
+    startTransition(async () => {
+      try {
+        await retryLinearComment({ month_id: monthId, client_slug: clientSlug, month_slug: monthSlug });
+      } catch {
+        setMessage('Could not retry the Linear comment.');
       }
     });
   };
@@ -262,6 +277,18 @@ export function SendForReview({
           <p className="text-sm text-charcoal/70">
             Pulse delivers this link. The tool sends nothing to the client. It is shown once, so copy it now.
           </p>
+        </div>
+      ) : null}
+
+      {linearWarning ? (
+        <div
+          role="status"
+          className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-amber-mid/40 bg-amber-light/30 px-3 py-2 text-sm text-amber-deep"
+        >
+          <span>The Linear comment was not posted: {linearWarning} Linear is unchanged.</span>
+          <button type="button" onClick={retry} disabled={pending} className={secondary}>
+            Retry
+          </button>
         </div>
       ) : null}
 

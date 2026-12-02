@@ -10,7 +10,13 @@ import {
   toReviewLink,
   toReviewVerdict,
 } from './review-queries';
-import { buildSnapshot, calendarState, canSendForReview } from './review';
+import { buildSnapshot, calendarLabel, calendarState, canSendForReview } from './review';
+import {
+  commentAndRecord,
+  sentComment,
+  sentCommentWithoutUrl,
+  verdictComment,
+} from './linear';
 import { listPostPlatforms, listPosts } from './queries';
 import { mintToken, reviewExpiry } from './tokens';
 import type { ClientContact, MonthRow, Post } from './types';
@@ -155,8 +161,90 @@ export async function sendForReview(input: {
   }
   if (refusal) return { ok: false, reason: refusal };
 
+  // After the commit, never inside it. This cannot throw: a Linear problem only
+  // leaves a warning on the calendar and never undoes the send.
+  const reviewUrl = `${appUrl}/review/${token}`;
+  try {
+    const [client, contact] = await Promise.all([
+      qOne<{ name: string }>('select name from public.clients where id = $1', [month.client_id]),
+      qOne<{ name: string | null }>('select name from command.client_users where id = $1', [
+        input.client_user_id,
+      ]),
+    ]);
+    if (client) {
+      const label = calendarLabel(month);
+      await commentAndRecord(month.id, {
+        clientName: client.name,
+        calendarLabel: label,
+        body: sentComment({
+          clientName: client.name,
+          calendarLabel: label,
+          contactName: contact?.name?.trim() || null,
+          reviewUrl,
+          mintedBy: user.email,
+          mintedAt: now,
+        }),
+      });
+    }
+  } catch (err) {
+    console.error('linear comment on send skipped:', err instanceof Error ? err.message : 'unknown error');
+  }
+
   revalidateCalendar(input.client_slug, input.month_slug);
-  return { ok: true, reviewUrl: `${appUrl}/review/${token}` };
+  return { ok: true, reviewUrl };
+}
+
+/** Post the Linear comment again for the calendar's current state, and update its warning. */
+export async function retryLinearComment(input: {
+  month_id: string;
+  client_slug: string;
+  month_slug: string;
+}): Promise<void> {
+  await requireUser();
+  if (!UUID.test(input.month_id)) throw new Error('Calendar not found.');
+  const month = await qOne<MonthRow>('select * from public.months where id = $1', [input.month_id]);
+  if (!month) throw new Error('Calendar not found.');
+  const client = await qOne<{ name: string }>('select name from public.clients where id = $1', [
+    month.client_id,
+  ]);
+  if (!client) throw new Error('Calendar not found.');
+
+  const latest = await getLatestReviewLink(month.id);
+  const label = calendarLabel(month);
+  if (!latest) {
+    // Nothing was sent, so there is nothing to tell Linear.
+    await q('update public.months set linear_warning = null where id = $1', [month.id]);
+  } else if (latest.verdict) {
+    await commentAndRecord(month.id, {
+      clientName: client.name,
+      calendarLabel: label,
+      body: verdictComment({
+        clientName: client.name,
+        calendarLabel: label,
+        verdict: latest.verdict.verdict,
+        responderName: latest.verdict.responder_name,
+        note: latest.verdict.note,
+        respondedAt: new Date(latest.verdict.responded_at),
+      }),
+    });
+  } else {
+    const contact = await qOne<{ name: string | null }>(
+      'select name from command.client_users where id = $1',
+      [latest.link.client_user_id],
+    );
+    await commentAndRecord(month.id, {
+      clientName: client.name,
+      calendarLabel: label,
+      body: sentCommentWithoutUrl({
+        clientName: client.name,
+        calendarLabel: label,
+        contactName: contact?.name?.trim() || null,
+        mintedBy: latest.link.minted_by,
+        mintedAt: new Date(latest.link.created_at),
+      }),
+    });
+  }
+  revalidateCalendar(input.client_slug, input.month_slug);
 }
 
 export async function revokeReviewLink(input: {

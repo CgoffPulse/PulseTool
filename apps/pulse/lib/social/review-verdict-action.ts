@@ -10,6 +10,7 @@
 import { headers } from 'next/headers';
 import { tx } from '@/lib/db';
 import { linkStatus } from './link-status';
+import { commentAndRecord, verdictComment } from './linear';
 import { NOT_ACTIVE_MESSAGE, UNAVAILABLE_MESSAGE } from './review-messages';
 import { LATEST_VERDICT_SQL, RESOLVE_LINK_SQL, toReviewLink, toReviewVerdict } from './review-queries';
 import { hashToken, isWellFormedToken } from './tokens';
@@ -60,8 +61,12 @@ export async function submitReviewVerdict(input: {
   const tokenHash = hashToken(input.token);
   const { ip, userAgent } = await responderMeta();
 
+  // Filled inside the transaction, used only after it commits.
+  type ToPost = { monthId: string; clientName: string; label: string; verdict: 'approved' | 'changes_requested'; responder: string; note: string | null };
+  const holder: { toPost: ToPost | null } = { toPost: null };
+  let result: Result;
   try {
-    return await tx<Result>(async (c) => {
+    result = await tx<Result>(async (c) => {
       // Lock the link first. Revoking or resending the calendar updates this
       // row, so it waits for us, or we wait for it and then read its outcome.
       const locked = await c.query(LOCK_LINK_SQL, [tokenHash]);
@@ -92,6 +97,14 @@ export async function submitReviewVerdict(input: {
         // The calendar goes back to Pulse: clearing sent_at lets it be sent again.
         await c.query('update public.months set sent_at = null where id = $1', [link.artifact_id]);
       }
+      holder.toPost = {
+        monthId: link.artifact_id,
+        clientName: row.client_name,
+        label: link.snapshot.label,
+        verdict: valid.value.verdict,
+        responder: valid.value.responderName,
+        note: valid.value.note,
+      };
       return { ok: true };
     });
   } catch (err) {
@@ -103,4 +116,27 @@ export async function submitReviewVerdict(input: {
     console.error('review verdict: could not record the answer:', message);
     return { ok: false, reason: UNAVAILABLE_MESSAGE };
   }
+
+  // After the commit, never inside it. The client's answer is already recorded,
+  // so whatever Linear does, the client still gets { ok: true }.
+  const post = holder.toPost;
+  if (result.ok && post) {
+    try {
+      await commentAndRecord(post.monthId, {
+        clientName: post.clientName,
+        calendarLabel: post.label,
+        body: verdictComment({
+          clientName: post.clientName,
+          calendarLabel: post.label,
+          verdict: post.verdict,
+          responderName: post.responder,
+          note: post.note,
+          respondedAt: new Date(),
+        }),
+      });
+    } catch {
+      // commentAndRecord does not throw; this only guards the formatter.
+    }
+  }
+  return result;
 }

@@ -12,6 +12,9 @@ vi.mock('next/headers', () => ({
   headers: async () => ({ get: (k: string) => hdrs.map.get(k.toLowerCase()) ?? null }),
 }));
 
+const linear = vi.hoisted(() => ({ commentAndRecord: vi.fn(async () => ({ ok: true })), calls: [] as string[] }));
+vi.mock('./linear', async (orig) => ({ ...(await orig<typeof import('./linear')>()), commentAndRecord: linear.commentAndRecord }));
+
 import { NOT_ACTIVE_MESSAGE, REVISED_MESSAGE, UNAVAILABLE_MESSAGE } from './review-messages';
 import { submitReviewVerdict } from './review-verdict-action';
 import { hashToken } from './tokens';
@@ -56,6 +59,8 @@ const submit = (verdict: string, note = '', responderName = 'Sam') =>
 beforeEach(() => {
   client.query.mockReset();
   db.tx.mockClear();
+  linear.commentAndRecord.mockReset();
+  linear.commentAndRecord.mockResolvedValue({ ok: true });
   hdrs.map = new Map();
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -157,5 +162,39 @@ describe('submitReviewVerdict', () => {
     expect(logged).toContain('boom');
     expect(logged).not.toContain(TOKEN);
     expect(logged).not.toContain(HASH);
+  });
+
+  it('comments on Linear only after the transaction commits, and quotes the note', async () => {
+    script({});
+    let committed = false;
+    db.tx.mockImplementationOnce(async (fn: (c: unknown) => Promise<unknown>) => {
+      const r = await fn(client);
+      committed = true;
+      return r;
+    });
+    linear.commentAndRecord.mockImplementationOnce(async () => {
+      expect(committed).toBe(true);
+      return { ok: true };
+    });
+    expect(await submit('changes_requested', 'Swap the 12th')).toEqual({ ok: true });
+    const [monthId, arg] = linear.commentAndRecord.mock.calls[0] as unknown as [string, { clientName: string; calendarLabel: string; body: string }];
+    expect(monthId).toBe('m1');
+    expect(arg.clientName).toBe('Example Client');
+    expect(arg.calendarLabel).toBe('December 2026');
+    expect(arg.body).toContain('> Swap the 12th');
+    expect(arg.body).not.toContain(TOKEN);
+    expect(arg.body).not.toContain(HASH);
+  });
+
+  it('still returns ok when the Linear step throws', async () => {
+    script({});
+    linear.commentAndRecord.mockRejectedValueOnce(new Error('boom'));
+    expect(await submit('approved')).toEqual({ ok: true });
+  });
+
+  it('does not call Linear when the answer is refused', async () => {
+    script({ locked: false });
+    await submit('approved');
+    expect(linear.commentAndRecord).not.toHaveBeenCalled();
   });
 });

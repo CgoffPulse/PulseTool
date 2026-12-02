@@ -99,6 +99,7 @@ export default async function CalendarPage({
       activeLinkId={reviewState === 'sent_for_review' && latest ? latest.link.id : null}
       activeLinkExpires={reviewState === 'sent_for_review' && latest ? latest.link.expires_at : null}
       sameMaker={sameMaker}
+      linearWarning={ctx.month.linear_warning}
     />
     <div className="overflow-hidden rounded-2xl border border-cream-dk/60 bg-white shadow-card">
       <div className="grid grid-cols-7 border-b border-cream-dk/60 bg-cream-lt/60">
