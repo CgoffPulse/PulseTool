@@ -142,13 +142,20 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
     }
   }
 
+  // Waiting rows first, then expired rows (a stalled calendar must not sink
+  // out of sight), then everything else.
+  const tier = (r: OverviewRow): number =>
+    r.businessDaysOutstanding !== null ? 0 : r.linkExpired ? 1 : 2;
+
   return rows.sort((a, b) => {
-    const aw = a.businessDaysOutstanding !== null;
-    const bw = b.businessDaysOutstanding !== null;
-    if (aw !== bw) return aw ? -1 : 1;
-    if (aw && bw) {
+    const ta = tier(a);
+    const tb = tier(b);
+    if (ta !== tb) return ta - tb;
+    if (ta === 0) {
       const d = (b.businessDaysOutstanding as number) - (a.businessDaysOutstanding as number);
       if (d !== 0) return d;
+    }
+    if (ta <= 1) {
       const t = Date.parse(a.sentAt as string) - Date.parse(b.sentAt as string);
       if (t !== 0) return t;
     }

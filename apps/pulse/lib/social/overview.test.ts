@@ -109,6 +109,65 @@ describe('buildOverview', () => {
     expect(rows.map((r) => r.state)).toEqual(['sent_for_review', 'sent_for_review', 'draft']);
   });
 
+  it('sorts an expired row right after the waiting rows and ahead of drafts and approved rows', () => {
+    const verdict: ReviewVerdict = {
+      id: 'v1',
+      portal_token_id: 'l4',
+      verdict: 'approved',
+      responder_name: 'Pat',
+      note: null,
+      responded_at: FRI.toISOString(),
+    };
+    const rows = buildOverview(
+      input({
+        clients: [
+          { id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] },
+          { id: 'c2', name: 'Beta', slug: 'beta', service_lines: ['content'] },
+          { id: 'c3', name: 'Gamma', slug: 'gamma', service_lines: ['content'] },
+          { id: 'c4', name: 'Delta', slug: 'delta', service_lines: ['content'] },
+        ],
+        months: [
+          month({ id: 'm1', client_id: 'c1' }),
+          month({ id: 'm2', client_id: 'c2' }),
+          month({ id: 'm3', client_id: 'c3' }),
+          month({ id: 'm4', client_id: 'c4' }),
+        ],
+        links: [
+          // Beta: expired and unanswered.
+          link({ id: 'l2', artifact_id: 'm2', created_at: THU.toISOString(), expires_at: FRI.toISOString() }),
+          // Gamma: waiting, still live.
+          link({ id: 'l3', artifact_id: 'm3', created_at: FRI.toISOString() }),
+          // Delta: approved.
+          link({ id: 'l4', artifact_id: 'm4', created_at: THU.toISOString() }),
+        ],
+        verdicts: [verdict],
+      }),
+      NEXT_WED,
+    );
+    expect(rows.map((r) => r.clientSlug)).toEqual(['gamma', 'beta', 'alpha', 'delta']);
+    expect(rows[1].linkExpired).toBe(true);
+    expect(rows[1].state).toBe('sent_for_review');
+  });
+
+  it('orders several expired rows oldest send first', () => {
+    const rows = buildOverview(
+      input({
+        clients: [
+          { id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] },
+          { id: 'c2', name: 'Beta', slug: 'beta', service_lines: ['content'] },
+        ],
+        months: [month({ id: 'm1', client_id: 'c1' }), month({ id: 'm2', client_id: 'c2' })],
+        links: [
+          link({ id: 'l1', artifact_id: 'm1', created_at: FRI.toISOString(), expires_at: MON.toISOString() }),
+          link({ id: 'l2', artifact_id: 'm2', created_at: THU.toISOString(), expires_at: FRI.toISOString() }),
+        ],
+      }),
+      NEXT_WED,
+    );
+    expect(rows.map((r) => r.clientSlug)).toEqual(['beta', 'alpha']);
+    expect(rows.every((r) => r.linkExpired)).toBe(true);
+  });
+
   it('flags overdue past three business days', () => {
     const [row] = buildOverview(
       input({ links: [link({ created_at: THU.toISOString() })] }),

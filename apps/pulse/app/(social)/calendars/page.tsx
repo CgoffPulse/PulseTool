@@ -42,15 +42,13 @@ export default async function CalendarsPage() {
           : `${waiting.length} waiting on a client${overdue > 0 ? `, ${overdue} overdue` : ''}. Clients have ${REVIEW_WINDOW_BUSINESS_DAYS} business days to answer.`}
       </p>
 
-      <section className="mt-8">
-        <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-stone-500">Campaign calendars</h2>
+      <section className="mt-6">
+        <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-stone-500">New campaign calendar</h2>
         <p className="mt-1 text-sm text-stone-600">
           A launch package with a date range and an anchor date. Moving the anchor moves every post.
         </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          {input.clients.map((c) => (
-            <NewCampaignForm key={c.id} clientId={c.id} clientSlug={c.slug} clientName={c.name} />
-          ))}
+        <div className="mt-3">
+          <NewCampaignForm clients={input.clients.map(c => ({ id: c.id, slug: c.slug, name: c.name }))} />
         </div>
       </section>
 
