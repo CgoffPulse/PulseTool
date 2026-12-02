@@ -1,27 +1,41 @@
 import { format, isValid, parseISO } from 'date-fns';
 
+const ZONE = 'America/Chicago';
+
 /**
- * A calendar day for display, the same on the server and in any browser.
- * A date-only value is used as written. A timestamp becomes its UTC calendar
- * day, so the machine time zone and locale cannot change the text between
- * render passes. Empty string when unparseable.
+ * Internal date display, identical on the server and in any browser: a
+ * timestamp is read in Pulse's own zone (America/Chicago), never the machine's.
+ * A date-only value (yyyy-mm-dd) is used exactly as written, with no zone
+ * conversion. Empty string when unparseable.
  */
 export function formatDisplayDate(value: string): string {
-  let day = value;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const t = Date.parse(value);
-    if (Number.isNaN(t)) return '';
-    day = new Date(t).toISOString().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const d = parseISO(value);
+    return isValid(d) ? format(d, 'MMM d, yyyy') : '';
   }
-  const d = parseISO(day);
-  return isValid(d) ? format(d, 'MMM d, yyyy') : '';
+  const t = Date.parse(value);
+  if (Number.isNaN(t)) return '';
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: ZONE,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(t));
 }
 
-/** A timestamp for display in a fixed pattern and a fixed zone (UTC), marked as such. */
+/** A timestamp as "Dec 5, 2026, 7:30 PM CST", in Chicago, zone abbreviation included. */
 export function formatDisplayDateTime(value: string): string {
   const t = Date.parse(value);
   if (Number.isNaN(t)) return '';
-  const iso = new Date(t).toISOString();
-  const d = parseISO(iso.slice(0, 10));
-  return `${format(d, 'MMM d, yyyy')} ${iso.slice(11, 16)} UTC`;
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: ZONE,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+    .format(new Date(t))
+    .replace(/[  ]/g, ' ');
 }
