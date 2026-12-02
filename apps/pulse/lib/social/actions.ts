@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from './supabase/server';
-import { requireUser } from '@/lib/session';
+import { currentUser, requireUser } from '@/lib/session';
 import { PLATFORMS } from './platforms';
 import type {
   ContentType,
@@ -17,6 +17,21 @@ function revalidateMonth(slug: string, month: string) {
   revalidatePath(`/clients/${slug}/months/${month}/planning`);
   revalidatePath(`/clients/${slug}/months/${month}/production`);
   revalidatePath(`/clients/${slug}/months/${month}/calendar`);
+}
+
+/**
+ * Record who built the calendar: the first signed in person to touch it.
+ * Never overwrites an existing value, and never throws, so no edit flow breaks.
+ */
+async function stampBuiltBy(month_id: string): Promise<void> {
+  try {
+    const user = await currentUser();
+    if (!user) return;
+    const sb = supabaseServer();
+    await sb.from('months').update({ built_by: user.email }).eq('id', month_id).is('built_by', null);
+  } catch {
+    // The stamp is best effort.
+  }
 }
 
 // ============================================================================
@@ -37,6 +52,7 @@ export async function createPost(input: {
     content_type: input.content_type,
   });
   if (error) throw error;
+  await stampBuiltBy(input.month_id);
   revalidateMonth(input.client_slug, input.month_slug);
 }
 
@@ -74,8 +90,14 @@ export async function updatePost(input: {
     const s = cur?.status as PostStatus | undefined;
     if (s === 'planned' || s === 'captured') patch.status = 'edited';
   }
-  const { error } = await sb.from('posts').update(patch).eq('id', input.id);
+  const { data: updated, error } = await sb
+    .from('posts')
+    .update(patch)
+    .eq('id', input.id)
+    .select('month_id')
+    .maybeSingle();
   if (error) throw error;
+  if (updated?.month_id) await stampBuiltBy(updated.month_id as string);
   revalidateMonth(input.client_slug, input.month_slug);
 }
 
@@ -172,6 +194,7 @@ export async function bulkCreatePosts(input: {
   }));
   const { error, count } = await sb.from('posts').insert(rows, { count: 'exact' });
   if (error) throw error;
+  await stampBuiltBy(input.month_id);
   revalidateMonth(input.client_slug, input.month_slug);
   return { inserted: count ?? rows.length };
 }

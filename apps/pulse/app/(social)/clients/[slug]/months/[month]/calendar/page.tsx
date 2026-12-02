@@ -14,6 +14,10 @@ import { Camera } from 'lucide-react';
 import { buildMonthContext, getClientBySlug } from '@/lib/social/queries';
 import { CONTENT_TYPE_LABEL, type ContentType } from '@/lib/social/types';
 import { cn, monthSlugToIso } from '@/lib/social/utils';
+import { currentUser } from '@/lib/session';
+import { calendarState, canSendForReview } from '@/lib/social/review';
+import { getLatestReviewLink, listClientContacts } from '@/lib/social/review-queries';
+import { SendForReview } from '@/components/social/send-for-review';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +50,15 @@ export default async function CalendarPage({
   const iso = monthSlugToIso(month);
   const ctx = await buildMonthContext(client, iso);
 
+  const [contacts, latest, user] = await Promise.all([
+    listClientContacts(client.id),
+    getLatestReviewLink(ctx.month.id),
+    currentUser(),
+  ]);
+  const reviewState = calendarState(latest?.link ?? null, latest?.verdict ?? null);
+  const check = canSendForReview(ctx.posts, reviewState);
+  const sameMaker = Boolean(user && ctx.month.built_by && user.email === ctx.month.built_by);
+
   const monthStart = startOfMonth(parseISO(iso));
   const monthEnd = endOfMonth(monthStart);
   const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
@@ -67,6 +80,19 @@ export default async function CalendarPage({
   }
 
   return (
+    <>
+    <SendForReview
+      monthId={ctx.month.id}
+      clientId={client.id}
+      clientSlug={slug}
+      monthSlug={month}
+      state={reviewState}
+      refusal={check.ok ? null : check.reason}
+      contacts={contacts}
+      activeLinkId={reviewState === 'sent_for_review' && latest ? latest.link.id : null}
+      activeLinkExpires={reviewState === 'sent_for_review' && latest ? latest.link.expires_at : null}
+      sameMaker={sameMaker}
+    />
     <div className="overflow-hidden rounded-2xl border border-cream-dk/60 bg-white shadow-card">
       <div className="grid grid-cols-7 border-b border-cream-dk/60 bg-cream-lt/60">
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
@@ -153,6 +179,7 @@ export default async function CalendarPage({
       </div>
       <Legend />
     </div>
+    </>
   );
 }
 

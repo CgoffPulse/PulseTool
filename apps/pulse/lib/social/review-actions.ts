@@ -1,0 +1,181 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { q, qOne, tx } from '@/lib/db';
+import { requireUser } from '@/lib/session';
+import {
+  LATEST_LINK_SQL,
+  LATEST_VERDICT_SQL,
+  getLatestReviewLink,
+  toReviewLink,
+  toReviewVerdict,
+} from './review-queries';
+import { buildSnapshot, calendarState, canSendForReview } from './review';
+import { listPostPlatforms, listPosts } from './queries';
+import { mintToken, reviewExpiry } from './tokens';
+import type { ClientContact, MonthRow, Post } from './types';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function revalidateCalendar(client_slug: string, month_slug: string) {
+  revalidatePath(`/clients/${client_slug}/months/${month_slug}/calendar`);
+  revalidatePath(`/clients/${client_slug}/months/${month_slug}/planning`);
+}
+
+async function assetRefsFor(posts: Post[]): Promise<Record<string, string[]>> {
+  const refs: Record<string, string[]> = {};
+  const add = (postId: string, ref: string | null) => {
+    if (!ref) return;
+    const list = (refs[postId] ??= []);
+    if (!list.includes(ref)) list.push(ref);
+  };
+  for (const p of posts) add(p.id, p.asset_url);
+  if (posts.length > 0) {
+    const rows = await q<{ post_id: string; provider_ref: string }>(
+      'select post_id, provider_ref from public.assets where post_id = any($1::uuid[]) order by created_at',
+      [posts.map(p => p.id)],
+    );
+    for (const r of rows) add(r.post_id, r.provider_ref);
+  }
+  return refs;
+}
+
+export async function createClientContact(input: {
+  client_id: string;
+  name: string;
+  email?: string;
+}): Promise<ClientContact> {
+  await requireUser();
+  const name = input.name.trim();
+  const email = input.email?.trim() ? input.email.trim() : null;
+  if (!name) throw new Error('Add a name for the contact.');
+  if (email && !EMAIL.test(email)) throw new Error('That email address does not look right.');
+  if (!UUID.test(input.client_id)) throw new Error('Unknown client.');
+  const client = await qOne<{ id: string }>('select id from public.clients where id = $1', [
+    input.client_id,
+  ]);
+  if (!client) throw new Error('Unknown client.');
+  let row: ClientContact | null;
+  try {
+    row = await qOne<ClientContact>(
+      `insert into command.client_users (client_id, name, email)
+       values ($1, $2, $3)
+       returning id, client_id, name, email::text as email, archived`,
+      [input.client_id, name, email],
+    );
+  } catch {
+    throw new Error('Could not add that contact. Check whether they are already listed.');
+  }
+  if (!row) throw new Error('Could not add that contact.');
+  return row;
+}
+
+export async function sendForReview(input: {
+  month_id: string;
+  client_user_id: string;
+  client_slug: string;
+  month_slug: string;
+}): Promise<{ ok: true; reviewUrl: string } | { ok: false; reason: string }> {
+  const user = await requireUser();
+
+  if (!UUID.test(input.month_id)) return { ok: false, reason: 'Calendar not found.' };
+  if (!UUID.test(input.client_user_id)) return { ok: false, reason: 'Pick a client contact first.' };
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
+  if (!appUrl) return { ok: false, reason: 'The app address is not configured.' };
+
+  const month = await qOne<MonthRow>('select * from public.months where id = $1', [input.month_id]);
+  if (!month) return { ok: false, reason: 'Calendar not found.' };
+
+  const [posts, platforms] = await Promise.all([listPosts(month.id), listPostPlatforms(month.id)]);
+  const latest = await getLatestReviewLink(month.id);
+  const first = canSendForReview(posts, calendarState(latest?.link ?? null, latest?.verdict ?? null));
+  if (!first.ok) return { ok: false, reason: first.reason };
+
+  const now = new Date();
+  const snapshot = buildSnapshot(month, posts, platforms, await assetRefsFor(posts), now);
+  const { token, tokenHash } = mintToken();
+
+  let refusal: string | null;
+  try {
+    refusal = await tx(async c => {
+      // Serialise sends for this calendar, then check again under the lock.
+      await c.query('select id from public.months where id = $1 for update', [month.id]);
+
+      const contact = await c.query(
+        `select 1 from command.client_users
+          where id = $1 and client_id = $2 and archived = false`,
+        [input.client_user_id, month.client_id],
+      );
+      if (contact.rowCount === 0) return 'That contact does not belong to this client.';
+
+      const linkRes = await c.query(LATEST_LINK_SQL, [month.id]);
+      let link = null;
+      let verdict = null;
+      if (linkRes.rows[0]) {
+        link = toReviewLink(linkRes.rows[0]);
+        const v = await c.query(LATEST_VERDICT_SQL, [link.id]);
+        verdict = v.rows[0] ? toReviewVerdict(v.rows[0]) : null;
+      }
+      const again = canSendForReview(posts, calendarState(link, verdict));
+      if (!again.ok) return again.reason;
+
+      await c.query(
+        `update command.portal_tokens
+            set revoked_at = now()
+          where purpose = 'approval'
+            and artifact_kind = 'calendar'
+            and artifact_id = $1
+            and revoked_at is null`,
+        [month.id],
+      );
+      await c.query(
+        `insert into command.portal_tokens
+           (client_user_id, token_hash, purpose, artifact_kind, artifact_id,
+            snapshot, minted_by, built_by, expires_at)
+         values ($1, $2, 'approval', 'calendar', $3, $4::jsonb, $5, $6, $7)`,
+        [
+          input.client_user_id,
+          tokenHash,
+          month.id,
+          JSON.stringify(snapshot),
+          user.email,
+          month.built_by,
+          reviewExpiry(now),
+        ],
+      );
+      await c.query('update public.months set sent_at = $2 where id = $1', [month.id, now]);
+      return null;
+    });
+  } catch (err) {
+    // Never log the error object or the URL: only a short code.
+    const code = (err as { code?: string } | null)?.code ?? 'unknown';
+    console.error(`sendForReview failed (${code})`);
+    return { ok: false, reason: 'Could not send this calendar for review. Nothing was changed.' };
+  }
+  if (refusal) return { ok: false, reason: refusal };
+
+  revalidateCalendar(input.client_slug, input.month_slug);
+  return { ok: true, reviewUrl: `${appUrl}/review/${token}` };
+}
+
+export async function revokeReviewLink(input: {
+  link_id: string;
+  client_slug: string;
+  month_slug: string;
+}): Promise<void> {
+  await requireUser();
+  if (!UUID.test(input.link_id)) throw new Error('Unknown link.');
+  // A link the client already answered is a record, so only an unanswered one can be revoked.
+  await q(
+    `update command.portal_tokens t
+        set revoked_at = now()
+      where t.id = $1
+        and t.purpose = 'approval'
+        and t.artifact_kind = 'calendar'
+        and t.revoked_at is null
+        and not exists (select 1 from command.review_verdicts v where v.portal_token_id = t.id)`,
+    [input.link_id],
+  );
+  revalidateCalendar(input.client_slug, input.month_slug);
+}
