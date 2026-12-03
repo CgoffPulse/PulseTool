@@ -66,7 +66,9 @@ export async function PlanningView({
           />
         </div>
       ) : null}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr,320px]">
+      {/* The grid takes the full width so it never pushes the page sideways; the
+          coverage panel sits under it, all three blocks visible at once. */}
+      <div className="min-w-0">
         <PlanningGrid
           clientSlug={slug}
           monthSlug={month}
@@ -82,12 +84,10 @@ export async function PlanningView({
           clientId={client.id}
           people={people}
         />
-        <aside className="hidden xl:block">
-          <div className="sticky top-20">
-            <CoveragePanel ctx={ctx} variant="rail" />
-          </div>
-        </aside>
       </div>
+      <section aria-label="Coverage and gates">
+        <CoveragePanel ctx={ctx} variant="rail" layout="row" />
+      </section>
     </div>
   );
 }

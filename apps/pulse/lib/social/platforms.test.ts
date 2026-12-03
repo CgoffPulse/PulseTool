@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLATFORMS, postPostedState, postedCounts } from './platforms';
+import { PLATFORMS, platformShortName, postPostedState, postedCounts } from './platforms';
 import type { Post, PostPlatform } from './types';
 
 const post = (id: string) => ({ id }) as Post;
@@ -54,5 +54,12 @@ describe('postedCounts', () => {
   it('ignores platform rows of posts not in the list and counts posts without rows as not posted', () => {
     const rows = [pp('x', 'Instagram', true)];
     expect(postedCounts([post('a')], rows)).toEqual({ posts: 1, posted: 0, partially: 0 });
+  });
+});
+
+describe('platformShortName', () => {
+  it('shortens every known platform and passes unknown names through', () => {
+    expect(PLATFORMS.map(platformShortName)).toEqual(['IG', 'FB', 'TT', 'GBP', 'LI']);
+    expect(platformShortName('Pinterest')).toBe('Pinterest');
   });
 });

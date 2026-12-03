@@ -23,16 +23,19 @@ export function StatusPipeline({
   onChange,
   size = 'sm',
   showLabel = true,
+  stacked = false,
 }: {
   status: PostStatus;
   onChange?: (s: PostStatus) => void;
   size?: 'sm' | 'md';
   showLabel?: boolean;
+  /** Label under the pips instead of beside them, for narrow cells. */
+  stacked?: boolean;
 }) {
   const idx = postStatusIndex(status);
   const dim = size === 'md' ? 'h-2.5' : 'h-2';
   return (
-    <div className="flex items-center gap-2.5">
+    <div className={stacked ? 'flex flex-col items-start gap-1' : 'flex items-center gap-2.5'}>
       <div className="flex items-center gap-1">
         {POST_PIPELINE.map((s, i) => {
           const filled = i <= idx;

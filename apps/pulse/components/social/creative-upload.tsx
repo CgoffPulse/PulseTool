@@ -84,38 +84,41 @@ export function CreativeUpload({
   }
 
   return (
-    <div className="mt-1.5 text-[11px] text-charcoal/55">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => input.current?.click()}
-          className="inline-flex items-center gap-1 rounded-md border border-cream-dk px-1.5 py-0.5 uppercase tracking-eyebrow hover:border-amber-mid hover:text-charcoal disabled:opacity-60"
+    <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-[11px] text-charcoal/55">
+      <button
+        type="button"
+        disabled={busy !== null}
+        onClick={() => input.current?.click()}
+        title="Upload photos, graphics or reels"
+        className="inline-flex items-center gap-1 rounded-md border border-cream-dk px-1.5 py-0.5 hover:border-amber-mid hover:text-charcoal disabled:opacity-60"
+      >
+        <Upload size={11} className="shrink-0 text-amber-deep" />
+        {busy ? `Uploading ${busy}` : 'Upload'}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={ACCEPT_ATTRIBUTE}
+        className="hidden"
+        onChange={e => void onFiles(e.target.files)}
+      />
+      {uploaded.length > 0 ? (
+        // Files fold into a count so the row stays one line; the names are in the title.
+        <span
+          className="inline-flex items-center gap-1"
+          title={uploaded.map(u => u.label ?? 'File').join('\n')}
         >
-          <Upload size={11} className="shrink-0 text-amber-deep" />
-          {busy ? `Uploading ${busy}` : 'Upload creative'}
-        </button>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept={ACCEPT_ATTRIBUTE}
-          className="hidden"
-          onChange={e => void onFiles(e.target.files)}
-        />
-        {uploaded.map((u, i) => {
-          const label = u.label ?? 'File';
-          const Icon = creativeKind(label) === 'video' ? Film : ImageIcon;
-          return (
-            <span key={i} className="inline-flex max-w-[160px] items-center gap-1 truncate" title={label}>
-              <Icon size={11} className="shrink-0" />
-              <span className="truncate">{label}</span>
-            </span>
-          );
-        })}
-      </div>
+          {uploaded.every(u => creativeKind(u.label ?? 'File') === 'video') ? (
+            <Film size={11} className="shrink-0" />
+          ) : (
+            <ImageIcon size={11} className="shrink-0" />
+          )}
+          {uploaded.length} {uploaded.length === 1 ? 'file' : 'files'}
+        </span>
+      ) : null}
       {error && (
-        <p role="alert" className="mt-1 text-bad">
+        <p role="alert" className="basis-full text-bad">
           {error}
         </p>
       )}

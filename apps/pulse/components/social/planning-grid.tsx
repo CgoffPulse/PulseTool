@@ -31,7 +31,7 @@ import {
 import { AiCaptionHelper } from './ai-caption-helper';
 import { CreativeUpload, type UploadedCreative } from './creative-upload';
 import { cn } from '@/lib/social/utils';
-import { PLATFORMS } from '@/lib/social/platforms';
+import { PLATFORMS, platformShortName } from '@/lib/social/platforms';
 import { planningColumns } from '@/lib/social/shoot-support';
 import { removalPrompt } from '@/lib/social/platform-toggle';
 
@@ -230,7 +230,7 @@ export function PlanningGrid({
                 {columns.map((c, i) => (
                   <th
                     key={c}
-                    className={cn('py-3 text-left font-semibold', i === 0 ? 'px-5' : 'px-3')}
+                    className={cn('py-3 text-left font-semibold', i === 0 ? 'px-3' : 'px-1.5')}
                   >
                     {c}
                   </th>
@@ -379,12 +379,13 @@ function PostRow({
         showDate && 'border-t border-t-cream-dk/80'
       )}
     >
-      <td className="px-4 py-3 align-middle">
+      <td className="w-[136px] px-3 py-2 align-middle">
         {showDate ? (
           <DateBadge date={post.post_date} />
         ) : (
           <input
             type="date"
+            aria-label="Post date"
             className={CELL + ' tabular-nums'}
             defaultValue={post.post_date}
             onBlur={e => {
@@ -394,9 +395,10 @@ function PostRow({
           />
         )}
       </td>
-      <td className="px-2 py-3 align-middle min-w-[100px]">
+      <td className="w-[84px] px-1.5 py-2 align-middle">
         <input
           type="text"
+          aria-label="Post time"
           className={CELL + ' tabular-nums'}
           defaultValue={post.post_time ?? ''}
           placeholder="—"
@@ -406,8 +408,9 @@ function PostRow({
           }}
         />
       </td>
-      <td className="px-2 py-3 align-middle min-w-[80px]">
+      <td className="w-[72px] px-1.5 py-2 align-middle">
         <select
+          aria-label="Pillar"
           className={CELL}
           defaultValue={post.pillar ?? ''}
           onChange={e =>
@@ -420,17 +423,18 @@ function PostRow({
           <option value="p3">P3</option>
         </select>
       </td>
-      <td className="px-2 py-3 align-middle min-w-[120px]">
+      <td className="px-1.5 py-2 align-middle">
         <TypeSelect
           value={post.content_type}
           onChange={t => onPatch({ content_type: t })}
         />
       </td>
-      <td className="px-2 py-3 min-w-[280px]">
+      <td className="min-w-[240px] px-1.5 py-2">
         <div className="relative">
           <textarea
             rows={2}
-            className={CELL + ' resize-y leading-snug pr-10'}
+            aria-label="Caption or hook"
+            className={CELL + ' resize-y py-1.5 leading-snug pr-10'}
             value={description}
             placeholder="Caption / hook"
             onChange={e => setDescription(e.target.value)}
@@ -452,22 +456,23 @@ function PostRow({
             </div>
           </div>
         </div>
-        <AssetUrlInput
-          value={post.asset_url}
-          onChange={v => onPatch({ asset_url: v })}
-        />
-        <DamPathInput
-          value={post.dam_path ?? null}
-          onChange={v => onPatch({ dam_path: v })}
-        />
-        <CreativeUpload
-          postId={post.id}
-          clientSlug={clientSlug}
-          monthSlug={monthSlug}
-          uploaded={uploaded}
-        />
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <DamPathInput
+            value={post.dam_path ?? null}
+            onChange={v => onPatch({ dam_path: v })}
+          />
+          <CreativeUpload
+            postId={post.id}
+            clientSlug={clientSlug}
+            monthSlug={monthSlug}
+            uploaded={uploaded}
+          />
+          {post.asset_url ? (
+            <LegacyAssetLink url={post.asset_url} onClear={() => onPatch({ asset_url: null })} />
+          ) : null}
+        </div>
       </td>
-      <td className="px-2 py-3 align-middle min-w-[200px]">
+      <td className="w-[176px] px-1.5 py-2 align-middle">
         <PlatformsCell
           rows={platformRows}
           busy={platformBusy}
@@ -476,9 +481,10 @@ function PostRow({
         />
       </td>
       {allowShoots ? (
-        <td className="px-2 py-3 align-middle min-w-[180px]">
+        <td className="w-[140px] px-1.5 py-2 align-middle">
           <select
-            className={CELL}
+            aria-label="Shoot"
+            className={CELL + ' max-w-[132px] truncate'}
             defaultValue={post.shoot_id ?? ''}
             onChange={e => onPatch({ shoot_id: e.target.value || null })}
           >
@@ -492,13 +498,14 @@ function PostRow({
           </select>
         </td>
       ) : null}
-      <td className="px-2 py-3 align-middle min-w-[180px]">
+      <td className="w-[156px] px-1.5 py-2 align-middle">
         <StatusPipeline
           status={post.status}
           onChange={s => onPatch({ status: s })}
+          stacked
         />
       </td>
-      <td className="px-2 py-3 text-right opacity-0 transition-opacity duration-fast group-hover:opacity-100">
+      <td className="w-[40px] px-1.5 py-2 text-right opacity-0 transition-opacity duration-fast group-hover:opacity-100">
         <button
           type="button"
           onClick={onDelete}
@@ -560,7 +567,7 @@ function PlatformsCell({
     onTogglePosted(name, posted);
   };
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <div className="flex flex-wrap gap-1">
         {PLATFORMS.map(name => {
           const on = selected.includes(name);
@@ -569,16 +576,18 @@ function PlatformsCell({
               key={name}
               type="button"
               aria-pressed={on}
+              aria-label={name}
+              title={name}
               disabled={busy}
               onClick={() => toggle(name)}
               className={cn(
-                'rounded-full border px-2 py-0.5 text-[11px] transition-colors duration-fast disabled:opacity-60',
+                'rounded-full border px-1.5 py-0.5 text-[10px] font-semibold transition-colors duration-fast disabled:opacity-60',
                 on
                   ? 'border-green-deep bg-green-deep text-cream'
                   : 'border-cream-dk text-charcoal/55 hover:border-amber-mid hover:text-charcoal'
               )}
             >
-              {name}
+              {platformShortName(name)}
             </button>
           );
         })}
@@ -614,19 +623,19 @@ function PlatformsCell({
         </div>
       ) : null}
       {rows.length > 0 && (
-        <div className="space-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-charcoal/65">
+          <span className="uppercase tracking-eyebrow text-charcoal/45">Posted</span>
           {rows.map(r => (
-            <label
-              key={r.id}
-              className="flex items-center gap-1.5 text-[11px] text-charcoal/70"
-            >
+            <label key={r.id} className="inline-flex items-center gap-1" title={`${r.platform} posted`}>
               <input
                 type="checkbox"
+                aria-label={`${r.platform} posted`}
                 checked={byName.get(r.platform)?.posted_at != null}
                 disabled={busy}
                 onChange={e => togglePosted(r.platform, e.target.checked)}
+                className="h-3 w-3"
               />
-              <span>{r.platform} posted</span>
+              <span>{platformShortName(r.platform)}</span>
             </label>
           ))}
         </div>
@@ -635,28 +644,40 @@ function PlatformsCell({
   );
 }
 
-function AssetUrlInput({
-  value,
-  onChange,
-}: {
-  value: string | null;
-  onChange: (v: string | null) => void;
-}) {
+/**
+ * The old free text Drive or DAM link. New posts use the DAM path instead, so
+ * this shows only when a post already has one: a read only link with a clear button.
+ */
+function LegacyAssetLink({ url, onClear }: { url: string; onClear: () => void }) {
+  const safe = /^https?:\/\//i.test(url);
   return (
-    <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-charcoal/55">
+    <span className="inline-flex max-w-full items-center gap-1 text-[11px] text-charcoal/60">
       <Link2 size={11} className="shrink-0 text-amber-deep" />
-      <span className="uppercase tracking-eyebrow">Asset</span>
-      <input
-        type="url"
-        className="flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[12px] text-charcoal placeholder:text-charcoal/30 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20"
-        defaultValue={value ?? ''}
-        placeholder="Paste Drive / DAM link"
-        onBlur={e => {
-          const v = e.target.value.trim() || null;
-          if (v !== (value ?? null)) onChange(v);
-        }}
-      />
-    </label>
+      {safe ? (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={url}
+          className="max-w-[140px] truncate underline underline-offset-2 hover:text-charcoal"
+        >
+          Asset link
+        </a>
+      ) : (
+        <span title={url} className="max-w-[140px] truncate">
+          {url}
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={onClear}
+        aria-label="Clear the asset link"
+        title="Clear the asset link"
+        className="grid h-4 w-4 place-items-center rounded text-charcoal/50 hover:bg-bad/10 hover:text-bad"
+      >
+        <X size={10} />
+      </button>
+    </span>
   );
 }
 
@@ -669,15 +690,15 @@ function DamPathInput({
   onChange: (v: string | null) => void;
 }) {
   return (
-    <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-charcoal/55">
+    <label className="flex min-w-[110px] flex-1 items-center gap-1 text-[11px] text-charcoal/55">
       <HardDrive size={11} className="shrink-0 text-amber-deep" />
-      <span className="uppercase tracking-eyebrow">DAM</span>
       <input
         type="text"
-        aria-label="Path to the original on the Pulse DAM"
-        className="flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[12px] text-charcoal placeholder:text-charcoal/30 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20"
+        aria-label="Original on the DAM"
+        title="Original on the DAM"
+        className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[11px] text-charcoal placeholder:text-charcoal/35 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20"
         defaultValue={value ?? ''}
-        placeholder="Path to the original on the Pulse DAM"
+        placeholder="Original on the DAM"
         onBlur={e => {
           const v = e.target.value.trim() || null;
           if (v !== (value ?? null)) onChange(v);
@@ -732,16 +753,13 @@ function DateBadge({ date }: { date: string }) {
   const d = parseISO(date);
   return (
     <div className="flex items-center gap-3">
-      <div className="flex h-12 w-12 flex-col items-center justify-center rounded-md border border-cream-dk bg-cream-lt text-center">
+      <div title={format(d, 'EEEE, MMMM d')} className="flex h-12 w-12 flex-col items-center justify-center rounded-md border border-cream-dk bg-cream-lt text-center">
         <span className="text-[9px] uppercase tracking-eyebrow text-charcoal/55">
           {format(d, 'EEE')}
         </span>
         <span className="font-display text-lg font-bold leading-none text-green-deep">
           {format(d, 'd')}
         </span>
-      </div>
-      <div className="hidden text-[10px] uppercase tracking-eyebrow text-charcoal/45 lg:block">
-        {format(d, 'MMM')}
       </div>
     </div>
   );

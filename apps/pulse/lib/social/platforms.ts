@@ -8,6 +8,19 @@ export const PLATFORMS = [
   'LinkedIn',
 ] as const;
 
+const SHORT_NAME: Record<(typeof PLATFORMS)[number], string> = {
+  Instagram: 'IG',
+  Facebook: 'FB',
+  TikTok: 'TT',
+  'Google Business': 'GBP',
+  LinkedIn: 'LI',
+};
+
+/** A short chip label for the planning grid. The full name goes in the title and aria-label. */
+export function platformShortName(name: string): string {
+  return (SHORT_NAME as Record<string, string>)[name] ?? name;
+}
+
 export type PostedState = 'not_posted' | 'partially_posted' | 'posted';
 
 export function postPostedState(platforms: PostPlatform[]): PostedState {
