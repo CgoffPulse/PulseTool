@@ -11,7 +11,7 @@ import {
   toReviewLink,
   toReviewVerdict,
 } from './review-queries';
-import { buildSnapshot, calendarLabel, calendarState, canSendForReview } from './review';
+import { buildSnapshot, calendarLabel, calendarState, canSendForReview, type CalendarState } from './review';
 import {
   commentAndRecord,
   sentComment,
@@ -270,6 +270,9 @@ const REVOKE_ANSWERED_MESSAGE = 'The client already answered this calendar.';
 const REVOKE_REVOKED_MESSAGE = 'That link was already revoked.';
 const REVOKE_MISSING_MESSAGE = 'That link could not be found.';
 
+/** `state` is what the calendar falls back to once the link is gone. */
+export type RevokeResult = { ok: true; state: CalendarState } | { ok: false; reason: string };
+
 const LOCK_REVOKE_LINK_SQL = `
   select id, revoked_at
     from command.portal_tokens
@@ -284,12 +287,12 @@ export async function revokeReviewLink(input: {
   month_id: string;
   client_slug: string;
   month_slug: string;
-}): Promise<{ ok: true } | { ok: false; reason: string }> {
+}): Promise<RevokeResult> {
   await requireUser();
   if (!UUID.test(input.link_id) || !UUID.test(input.month_id)) {
     return { ok: false, reason: REVOKE_MISSING_MESSAGE };
   }
-  let result: { ok: true } | { ok: false; reason: string };
+  let result: RevokeResult;
   try {
     result = await tx(async c => {
       // Lock the link first. A client answering locks the same row, so either
@@ -309,7 +312,13 @@ export async function revokeReviewLink(input: {
       await c.query('update command.portal_tokens set revoked_at = now() where id = $1', [
         input.link_id,
       ]);
-      return { ok: true as const };
+      // The state the calendar falls back to: an older live link may still
+      // hold an answer, so it is not always draft.
+      const latest = await c.query(LATEST_LINK_SQL, [input.month_id]);
+      const link = latest.rows[0] ? toReviewLink(latest.rows[0]) : null;
+      const v = link ? await c.query(LATEST_VERDICT_SQL, [link.id]) : null;
+      const verdict = v?.rows[0] ? toReviewVerdict(v.rows[0]) : null;
+      return { ok: true as const, state: calendarState(link, verdict) };
     });
   } catch (err) {
     const code = (err as { code?: string } | null)?.code ?? 'unknown';

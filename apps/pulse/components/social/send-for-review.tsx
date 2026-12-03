@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { CalendarState } from '@/lib/social/review';
 import type { ClientContact } from '@/lib/social/types';
@@ -15,8 +15,8 @@ import { formatDisplayDate } from '@/lib/social/format-date';
 import {
   LINK_ONCE_MESSAGE,
   RESEND_HINT,
-  REVOKED_MESSAGE,
   revokePrompt,
+  revokedMessage,
 } from '@/lib/social/send-copy';
 
 const STATE_LABEL: Record<CalendarState, string> = {
@@ -84,6 +84,19 @@ export function SendForReview({
   const [confirmingRevoke, setConfirmingRevoke] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const cancelRevokeRef = useRef<HTMLButtonElement>(null);
+
+  // The question is inline, not modal: put focus on its safe answer.
+  useEffect(() => {
+    if (confirmingRevoke) cancelRevokeRef.current?.focus();
+  }, [confirmingRevoke]);
+
+  // "Link revoked" is news, not a status: it goes after a short while.
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const addContact = () => {
     setMessage(null);
@@ -145,7 +158,7 @@ export function SendForReview({
         });
         if (res.ok) {
           setReviewUrl(null);
-          setNotice(REVOKED_MESSAGE);
+          setNotice(revokedMessage(res.state));
         } else setMessage(res.reason);
       } catch {
         setMessage('Could not revoke that link.');
@@ -268,15 +281,25 @@ export function SendForReview({
           </div>
           {confirmingRevoke ? (
             <div
-              role="alertdialog"
+              role="group"
               aria-label="Revoke the review link"
               className="flex flex-wrap items-center gap-3 rounded-md border border-amber-mid/40 bg-amber-light/30 px-3 py-2 text-amber-deep"
             >
               <span>{revokePrompt(activeLinkContactName ?? 'the client contact')}</span>
-              <button type="button" onClick={() => setConfirmingRevoke(false)} className={secondary}>
+              <button
+                ref={cancelRevokeRef}
+                type="button"
+                onClick={() => setConfirmingRevoke(false)}
+                className={secondary}
+              >
                 Cancel
               </button>
-              <button type="button" onClick={revoke} disabled={pending} className={primary}>
+              <button
+                type="button"
+                onClick={revoke}
+                disabled={pending}
+                className="rounded-md bg-bad px-3.5 py-1.5 text-sm font-semibold text-white transition-colors duration-fast hover:bg-rust-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
                 Revoke
               </button>
             </div>

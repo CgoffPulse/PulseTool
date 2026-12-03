@@ -349,9 +349,10 @@ describe('revokeReviewLink', () => {
 
   it('locks the link scoped to this calendar, reads the verdict after the lock, then updates', async () => {
     respond({ link: { revoked_at: null } });
-    expect(await revokeReviewLink(REVOKE)).toEqual({ ok: true });
+    expect(await revokeReviewLink(REVOKE)).toEqual({ ok: true, state: 'draft' });
     const all = sqls();
-    expect(all).toHaveLength(3);
+    // Lock, verdict check, revoke, then the newest live link left (none here).
+    expect(all).toHaveLength(4);
     expect(all[0]).toMatch(/for update/);
     expect(all[0]).toMatch(/purpose = 'approval'/);
     expect(all[0]).toMatch(/artifact_kind = 'calendar'/);
@@ -362,6 +363,44 @@ describe('revokeReviewLink', () => {
     expect(all[2]).toMatch(/update command\.portal_tokens set revoked_at = now\(\)/);
     expect(client.query.mock.calls[2][1]).toEqual([LINK_ID]);
     expect(next.revalidatePath).toHaveBeenCalledWith('/clients/acme/months/2026-12/calendar');
+  });
+
+  it('reports the state an older answered link leaves the calendar in', async () => {
+    const older = {
+      id: '55555555-5555-4555-8555-555555555555',
+      client_user_id: CONTACT_ID,
+      artifact_id: MONTH_ID,
+      snapshot: {},
+      minted_by: 'p',
+      built_by: null,
+      expires_at: new Date('2027-01-01T00:00:00Z'),
+      consumed_at: null,
+      revoked_at: null,
+      created_at: new Date('2026-11-01T00:00:00Z'),
+    };
+    client.query.mockImplementation(async (sql: string, params: unknown[]) => {
+      if (/for update/.test(sql)) return { rows: [{ revoked_at: null }], rowCount: 1 };
+      if (/from command\.review_verdicts/.test(sql)) {
+        // The revoked link has no answer; the older one asked for changes.
+        if (params[0] === LINK_ID) return { rows: [], rowCount: 0 };
+        return {
+          rows: [
+            {
+              id: 'v1',
+              portal_token_id: older.id,
+              verdict: 'changes_requested',
+              responder_name: 'Ana',
+              note: null,
+              responded_at: new Date('2026-11-02T00:00:00Z'),
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (/order by created_at desc/.test(sql)) return { rows: [older], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    });
+    expect(await revokeReviewLink(REVOKE)).toEqual({ ok: true, state: 'changes_requested' });
   });
 
   it('answered: returns the reason and does not update', async () => {

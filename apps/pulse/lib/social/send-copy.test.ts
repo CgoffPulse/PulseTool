@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   LINK_ONCE_MESSAGE,
   RESEND_HINT,
-  REVOKED_MESSAGE,
   contactDisplayName,
   reviewSentLine,
   revokePrompt,
+  revokedMessage,
 } from './send-copy';
 
 describe('contactDisplayName', () => {
@@ -48,8 +48,17 @@ describe('revokePrompt', () => {
 
 describe('send copy house style', () => {
   it('uses no em or en dashes', () => {
-    for (const s of [LINK_ONCE_MESSAGE, RESEND_HINT, REVOKED_MESSAGE, revokePrompt('A')]) {
+    for (const s of [LINK_ONCE_MESSAGE, RESEND_HINT, revokedMessage('draft'), revokePrompt('A')]) {
       expect(s).not.toMatch(/[–—]/);
     }
+  });
+});
+
+describe('revokedMessage', () => {
+  it('says draft when no answered link is left', () => {
+    expect(revokedMessage('draft')).toBe('Link revoked. The calendar is back to draft.');
+  });
+  it('says changes requested when an older link holds that answer', () => {
+    expect(revokedMessage('changes_requested')).toBe('Link revoked. The calendar is back to changes requested.');
   });
 });
