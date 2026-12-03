@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  AGENCY_CLIENT_SLUG,
   REVIEW_WINDOW_BUSINESS_DAYS,
   buildOverview,
   businessDaysBetween,
   calendarHref,
+  contentClients,
+  overviewView,
+  overviewWindow,
+  showInOverview,
+  splitNotStarted,
   type OverviewInput,
+  type OverviewRow,
 } from './overview';
 import type { MonthRow, ReviewLink, ReviewVerdict } from './types';
 
@@ -411,5 +418,170 @@ describe('buildOverview in Central time on a UTC server', () => {
       NOV_30_EVENING,
     );
     expect(row.businessDaysOutstanding).toBe(2);
+  });
+});
+
+describe('contentClients', () => {
+  it('keeps content clients and drops the agency record', () => {
+    const out = contentClients([
+      { id: 'a', slug: 'alpha', service_lines: ['content'] },
+      { id: 'p', slug: AGENCY_CLIENT_SLUG, service_lines: ['content', 'web'] },
+      { id: 'w', slug: 'webonly', service_lines: ['web'] },
+    ]);
+    expect(out.map((c) => c.id)).toEqual(['a']);
+  });
+
+  it('leaves the agency out of the overview rows', () => {
+    const rows = buildOverview(
+      input({
+        clients: [
+          { id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] },
+          { id: 'c9', name: 'Pulse Community Agency', slug: 'pulse', service_lines: ['content'] },
+        ],
+        months: [month(), month({ id: 'pm', client_id: 'c9' })],
+      }),
+      THU,
+    );
+    expect(rows.map((r) => r.clientSlug)).toEqual(['alpha']);
+  });
+});
+
+describe('overviewView', () => {
+  it('reads all only from view=all', () => {
+    expect(overviewView('all')).toBe('all');
+    expect(overviewView(undefined)).toBe('current');
+    expect(overviewView('ALL')).toBe('current');
+    expect(overviewView(['all'])).toBe('current');
+  });
+});
+
+describe('overviewWindow', () => {
+  it('spans this month and next by default', () => {
+    expect(overviewWindow(THU, 'current')).toEqual({
+      today: '2026-12-03',
+      thisMonth: '2026-12-01',
+      nextMonth: '2027-01-01',
+      lastMonth: '2027-01-01',
+      campaignStartBy: '2027-01-31',
+    });
+  });
+  it('has no upper bound for all months', () => {
+    const w = overviewWindow(THU, 'all');
+    expect(w.lastMonth).toBeNull();
+    expect(w.campaignStartBy).toBeNull();
+  });
+  it('reads the month in Chicago on a UTC instant past midnight', () => {
+    // 03:00Z Fri Jan 1 is still Dec 31 in Chicago.
+    const w = overviewWindow(new Date('2027-01-01T03:00:00Z'), 'current');
+    expect(w.thisMonth).toBe('2026-12-01');
+    expect(w.campaignStartBy).toBe('2027-01-31');
+  });
+});
+
+describe('showInOverview', () => {
+  const win = overviewWindow(THU, 'current');
+  const all = overviewWindow(THU, 'all');
+  const m = (over: Partial<MonthRow>) => month(over);
+
+  it('shows this month and next, and hides the month after by default', () => {
+    expect(showInOverview(m({ month: '2026-12-01' }), 'draft', win)).toBe(true);
+    expect(showInOverview(m({ month: '2027-01-01' }), 'approved', win)).toBe(true);
+    expect(showInOverview(m({ month: '2027-02-01' }), 'draft', win)).toBe(false);
+    expect(showInOverview(m({ month: '2027-02-01' }), 'draft', all)).toBe(true);
+  });
+  it('shows a calendar waiting on the client or sent back with changes, of any month', () => {
+    expect(showInOverview(m({ month: '2026-09-01' }), 'sent_for_review', win)).toBe(true);
+    expect(showInOverview(m({ month: '2027-05-01' }), 'changes_requested', win)).toBe(true);
+    expect(showInOverview(m({ month: '2026-09-01' }), 'approved', win)).toBe(false);
+  });
+  it('shows a campaign that has not ended and starts by the end of next month', () => {
+    const c = (range_start: string, range_end: string) =>
+      m({ kind: 'campaign', month: `${range_start.slice(0, 7)}-01`, range_start, range_end });
+    expect(showInOverview(c('2027-01-12', '2027-02-08'), 'draft', win)).toBe(true);
+    expect(showInOverview(c('2027-02-01', '2027-02-20'), 'draft', win)).toBe(false);
+    expect(showInOverview(c('2027-02-01', '2027-02-20'), 'draft', all)).toBe(true);
+    expect(showInOverview(c('2026-11-01', '2026-12-02'), 'draft', win)).toBe(false);
+  });
+});
+
+describe('buildOverview default view', () => {
+  it('drops months after next unless they need attention', () => {
+    const rows = buildOverview(
+      input({
+        months: [
+          month({ id: 'dec', month: '2026-12-01' }),
+          month({ id: 'jan', month: '2027-01-01' }),
+          month({ id: 'feb', month: '2027-02-01' }),
+          month({ id: 'mar', month: '2027-03-01' }),
+        ],
+        links: [link({ id: 'lm', artifact_id: 'mar' })],
+        verdicts: [
+          {
+            id: 'v1',
+            portal_token_id: 'lm',
+            verdict: 'changes_requested',
+            responder_name: 'Ana',
+            note: null,
+            responded_at: THU.toISOString(),
+          },
+        ],
+      }),
+      THU,
+      'current',
+    );
+    expect(rows.map((r) => r.monthId).sort()).toEqual(['dec', 'jan', 'mar']);
+  });
+});
+
+describe('splitNotStarted', () => {
+  const row = (over: Partial<OverviewRow>): OverviewRow => ({
+    clientName: 'Alpha',
+    clientSlug: 'alpha',
+    monthId: 'm',
+    kind: 'monthly',
+    monthSlug: '2026-12',
+    calendarLabel: 'December 2026',
+    state: 'draft',
+    posts: 0,
+    posted: 0,
+    sentAt: null,
+    businessDaysOutstanding: null,
+    overdue: false,
+    linkExpired: false,
+    ...over,
+  });
+
+  it('collapses empty monthly drafts into one line per month, names in order', () => {
+    const out = splitNotStarted([
+      row({ clientName: 'Michelle Brock', clientSlug: 'brock', monthId: '' }),
+      row({ clientName: 'El Pueblito', clientSlug: 'pueblito' }),
+      row({ clientName: 'Zeta', clientSlug: 'zeta', monthSlug: '2027-01', calendarLabel: 'January 2027' }),
+      row({ clientName: 'Busy', clientSlug: 'busy', posts: 3 }),
+    ]);
+    expect(out.rows.map((r) => r.clientSlug)).toEqual(['busy']);
+    expect(out.notStarted).toEqual([
+      {
+        monthSlug: '2026-12',
+        monthLabel: 'December 2026',
+        clients: [
+          { name: 'El Pueblito', slug: 'pueblito', href: '/clients/pueblito/months/2026-12/planning' },
+          { name: 'Michelle Brock', slug: 'brock', href: '/clients/brock/months/2026-12/planning' },
+        ],
+      },
+      {
+        monthSlug: '2027-01',
+        monthLabel: 'January 2027',
+        clients: [{ name: 'Zeta', slug: 'zeta', href: '/clients/zeta/months/2027-01/planning' }],
+      },
+    ]);
+  });
+
+  it('keeps empty campaigns and empty calendars that are not drafts as rows', () => {
+    const out = splitNotStarted([
+      row({ kind: 'campaign', monthId: 'c' }),
+      row({ state: 'changes_requested' }),
+    ]);
+    expect(out.rows).toHaveLength(2);
+    expect(out.notStarted).toEqual([]);
   });
 });

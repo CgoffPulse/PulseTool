@@ -1,5 +1,4 @@
 import { cache } from 'react';
-import { chicagoMonthStart, chicagoToday } from './format-date';
 import { q, qOne } from '@/lib/db';
 import { hashToken, isWellFormedToken } from './tokens';
 import type {
@@ -9,7 +8,7 @@ import type {
   ReviewLink,
   ReviewVerdict,
 } from './types';
-import type { OverviewInput } from './overview';
+import { AGENCY_CLIENT_SLUG, overviewWindow, type OverviewInput, type OverviewView } from './overview';
 
 // Neither `token` nor `token_hash` is ever selected here. They must not reach a component.
 const LINK_COLUMNS = `id, client_user_id, artifact_id, snapshot, minted_by, built_by,
@@ -251,17 +250,20 @@ export function archivePage(value: string | string[] | undefined): number {
 
 /**
  * Everything the calendars overview needs, in five queries however many clients
- * and calendars there are. Months are bounded in SQL to what the page shows:
- * monthly from `today`'s month onward, campaigns still in range, and any
- * calendar whose newest live review link has no verdict. Post and posted counts
- * are aggregated in SQL with the same rules as `postedCounts`.
+ * and calendars there are. Months are bounded in SQL to what the view shows
+ * (see `showInOverview`): monthly calendars in the view's months, campaigns
+ * not yet ended (and, by default, starting by the end of next month), and any
+ * calendar whose newest live review link is unanswered or answered with
+ * changes requested. Post and posted counts are aggregated in SQL with the
+ * same rules as `postedCounts`. The agency's own record is never loaded.
  */
-export async function listOverviewInput(today: Date): Promise<OverviewInput> {
+export async function listOverviewInput(today: Date, view: OverviewView = 'all'): Promise<OverviewInput> {
   const clients = await q<OverviewInput['clients'][number]>(
     `select id, name, slug, service_lines
        from public.clients
-      where archived = false and 'content' = any(service_lines)
+      where archived = false and 'content' = any(service_lines) and slug <> $1
       order by lower(name)`,
+    [AGENCY_CLIENT_SLUG],
   );
   const clientIds = clients.map((c) => c.id);
   if (clientIds.length === 0) {
@@ -269,8 +271,7 @@ export async function listOverviewInput(today: Date): Promise<OverviewInput> {
   }
 
   // Chicago days, not the server's: Vercel runs in UTC.
-  const todayIso = chicagoToday(today);
-  const monthStart = chicagoMonthStart(today);
+  const win = overviewWindow(today, view);
 
   const months = await q<MonthRow>(
     `select m.id, m.client_id, m.month::text as month, m.cadence_override, m.status, m.kind, m.name,
@@ -280,8 +281,12 @@ export async function listOverviewInput(today: Date): Promise<OverviewInput> {
        from public.months m
       where m.client_id = any($1)
         and (
-          (m.kind = 'monthly' and m.month >= $2::date)
-          or (m.kind = 'campaign' and (m.range_end is null or m.range_end >= $3::date))
+          (m.kind = 'monthly' and m.month >= $2::date and ($4::date is null or m.month <= $4::date))
+          or (
+            m.kind = 'campaign'
+            and (m.range_end is null or m.range_end >= $3::date)
+            and ($5::date is null or m.range_start is null or m.range_start <= $5::date)
+          )
           or exists (
             select 1
               from (
@@ -294,11 +299,18 @@ export async function listOverviewInput(today: Date): Promise<OverviewInput> {
                  order by t.created_at desc
                  limit 1
               ) l
-             where not exists (select 1 from command.review_verdicts v where v.portal_token_id = l.id)
+             where coalesce(
+               (select v.verdict
+                  from command.review_verdicts v
+                 where v.portal_token_id = l.id
+                 order by v.responded_at desc
+                 limit 1),
+               'unanswered'
+             ) in ('unanswered', 'changes_requested')
           )
         )
       order by m.month`,
-    [clientIds, monthStart, todayIso],
+    [clientIds, win.thisMonth, win.today, win.lastMonth, win.campaignStartBy],
   );
   const monthIds = months.map((m) => m.id);
 

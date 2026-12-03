@@ -61,6 +61,15 @@ describe('createCampaignCalendar', () => {
     expect(db.qOne.mock.calls[0][0]).toMatch(/'content' = any\(service_lines\)/);
   });
 
+  it('refuses the agency record', async () => {
+    db.qOne.mockResolvedValueOnce({ id: 'c9', slug: 'pulse' });
+    expect(await createCampaignCalendar({ ...INPUT, client_id: 'c9', client_slug: 'pulse' })).toEqual({
+      ok: false,
+      reason: 'Campaign calendars are for content clients.',
+    });
+    expect(db.qOne).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a slug that does not match the client id', async () => {
     db.qOne.mockResolvedValueOnce({ id: 'c1', slug: 'someone-else' });
     const out = await createCampaignCalendar(INPUT);

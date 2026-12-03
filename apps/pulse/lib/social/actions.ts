@@ -10,6 +10,7 @@ import {
   validateCampaignInput,
 } from './campaign';
 import { currentUser, requireUser } from '@/lib/session';
+import { AGENCY_CLIENT_SLUG } from './overview';
 import { PLATFORMS } from './platforms';
 import {
   ALLOWED_MIME_TYPES,
@@ -839,7 +840,7 @@ export async function createCampaignCalendar(input: {
       where id = $1 and archived = false and 'content' = any(service_lines)`,
     [input.client_id],
   );
-  if (!client || client.slug !== input.client_slug) {
+  if (!client || client.slug !== input.client_slug || client.slug === AGENCY_CLIENT_SLUG) {
     return { ok: false, reason: 'Campaign calendars are for content clients.' };
   }
 

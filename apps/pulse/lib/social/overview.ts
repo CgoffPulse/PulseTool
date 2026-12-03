@@ -1,9 +1,75 @@
-import { differenceInBusinessDays, format, parseISO } from 'date-fns';
+import { addMonths, differenceInBusinessDays, endOfMonth, format, parseISO } from 'date-fns';
 import { chicagoMonthStart, chicagoToday } from './format-date';
 import { calendarLabel, calendarState, type CalendarState } from './review';
-import type { CalendarKind, MonthRow, ReviewLink, ReviewVerdict } from './types';
+import { PULSE_HOUSE_SLUG, type CalendarKind, type MonthRow, type ReviewLink, type ReviewVerdict } from './types';
 
 export const REVIEW_WINDOW_BUSINESS_DAYS = 3;
+
+/**
+ * The agency's own client record. It holds Pulse's internal work, not a
+ * content calendar, so the overview and the campaign form leave it out.
+ */
+export const AGENCY_CLIENT_SLUG = PULSE_HOUSE_SLUG;
+
+/** Clients with content calendars: the content service line, never the agency itself. */
+export function contentClients<T extends { slug: string; service_lines: string[] }>(clients: T[]): T[] {
+  return clients.filter((c) => c.service_lines.includes('content') && c.slug !== AGENCY_CLIENT_SLUG);
+}
+
+/** `current` is this month and next; `all` is every month from this one on. */
+export type OverviewView = 'current' | 'all';
+
+/** The view from `?view=`. Anything but `all` is the default. */
+export function overviewView(value: string | string[] | undefined): OverviewView {
+  return value === 'all' ? 'all' : 'current';
+}
+
+export interface OverviewWindow {
+  /** Chicago today, yyyy-mm-dd. */
+  today: string;
+  /** First day of this Chicago month. */
+  thisMonth: string;
+  /** First day of next month. */
+  nextMonth: string;
+  /** Monthly calendars up to this month start, or null for no upper bound. */
+  lastMonth: string | null;
+  /** Campaigns starting on or before this day, or null for no bound. */
+  campaignStartBy: string | null;
+}
+
+/** The months and days a view shows, in Chicago time whatever the server zone. */
+export function overviewWindow(now: Date, view: OverviewView): OverviewWindow {
+  const thisMonth = chicagoMonthStart(now);
+  const next = addMonths(parseISO(thisMonth), 1);
+  const nextMonth = format(next, 'yyyy-MM-dd');
+  return {
+    today: chicagoToday(now),
+    thisMonth,
+    nextMonth,
+    lastMonth: view === 'all' ? null : nextMonth,
+    campaignStartBy: view === 'all' ? null : format(endOfMonth(next), 'yyyy-MM-dd'),
+  };
+}
+
+/**
+ * Whether a calendar belongs in the overview. A calendar waiting on the client
+ * (overdue or expired included) or sent back with changes shows in every view,
+ * whatever its month. Otherwise a monthly calendar shows inside the window and
+ * a campaign shows while it has not ended and, in the default view, once it
+ * starts by the end of next month.
+ */
+export function showInOverview(
+  month: Pick<MonthRow, 'kind' | 'month' | 'range_start' | 'range_end'>,
+  state: CalendarState,
+  win: OverviewWindow,
+): boolean {
+  if (state === 'sent_for_review' || state === 'changes_requested') return true;
+  if (month.kind === 'campaign') {
+    if (month.range_end !== null && month.range_end < win.today) return false;
+    return win.campaignStartBy === null || month.range_start === null || month.range_start <= win.campaignStartBy;
+  }
+  return month.month >= win.thisMonth && (win.lastMonth === null || month.month <= win.lastMonth);
+}
 
 export interface OverviewInput {
   clients: Array<{ id: string; name: string; slug: string; service_lines: string[] }>;
@@ -71,12 +137,13 @@ function group<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
  * (this month, today, business days waited) are Chicago days whatever the
  * server zone.
  */
-export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] {
-  const thisMonth = chicagoMonthStart(today);
+export function buildOverview(input: OverviewInput, today: Date, view: OverviewView = 'all'): OverviewRow[] {
+  const win = overviewWindow(today, view);
+  const thisMonth = win.thisMonth;
   const thisMonthSlug = thisMonth.slice(0, 7);
-  const todayIso = chicagoToday(today);
+  const todayIso = win.today;
 
-  const clients = input.clients.filter((c) => c.service_lines.includes('content'));
+  const clients = contentClients(input.clients);
   const linksByMonth = group(input.links, (l) => l.artifact_id);
   const countsByMonth = new Map(input.counts.map((c) => [c.month_id, c]));
   const verdictByLink = new Map<string, ReviewVerdict>();
@@ -99,12 +166,8 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
 
       if (month.kind === 'monthly' && month.month === thisMonth) hasThisMonth = true;
 
-      const current =
-        month.kind === 'campaign'
-          ? month.range_end === null || month.range_end >= todayIso
-          : month.month >= thisMonth;
       // A late answer from the past must stay visible until it arrives.
-      if (!current && !waiting) continue;
+      if (!showInOverview(month, state, win)) continue;
 
       const counts = countsByMonth.get(month.id) ?? { posts: 0, posted: 0 };
       const linkExpired = waiting && link !== null && Date.parse(link.expires_at) <= today.getTime();
@@ -172,4 +235,41 @@ export function buildOverview(input: OverviewInput, today: Date): OverviewRow[] 
       a.calendarLabel.localeCompare(b.calendarLabel)
     );
   });
+}
+
+export interface NotStartedLine {
+  /** yyyy-mm */
+  monthSlug: string;
+  /** "December 2026" */
+  monthLabel: string;
+  clients: Array<{ name: string; slug: string; href: string }>;
+}
+
+/**
+ * Monthly drafts with no posts are not worth a table row each. They come out
+ * of the table as one "Not started" line per month, oldest month first, each
+ * client linking to its planning page. Campaigns always keep their row.
+ */
+export function splitNotStarted(rows: OverviewRow[]): { rows: OverviewRow[]; notStarted: NotStartedLine[] } {
+  const kept: OverviewRow[] = [];
+  const byMonth = new Map<string, NotStartedLine>();
+  for (const r of rows) {
+    if (r.kind !== 'monthly' || r.state !== 'draft' || r.posts > 0) {
+      kept.push(r);
+      continue;
+    }
+    let line = byMonth.get(r.monthSlug);
+    if (!line) {
+      line = { monthSlug: r.monthSlug, monthLabel: r.calendarLabel, clients: [] };
+      byMonth.set(r.monthSlug, line);
+    }
+    line.clients.push({
+      name: r.clientName,
+      slug: r.clientSlug,
+      href: `/clients/${r.clientSlug}/months/${r.monthSlug}/planning`,
+    });
+  }
+  const notStarted = [...byMonth.values()].sort((a, b) => a.monthSlug.localeCompare(b.monthSlug));
+  for (const line of notStarted) line.clients.sort((a, b) => a.name.localeCompare(b.name));
+  return { rows: kept, notStarted };
 }
