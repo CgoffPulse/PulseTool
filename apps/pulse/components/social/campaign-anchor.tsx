@@ -38,9 +38,13 @@ export function CampaignAnchor({
   const [moved, setMoved] = useState<{ from: string; to: string; text: string } | null>(null);
   const [undone, setUndone] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const changed = value !== anchorDate && value !== '';
+  /** Where the server last put the anchor, until refreshed props catch up. */
+  const [landedAnchor, setLandedAnchor] = useState<string | null>(null);
+  useEffect(() => setLandedAnchor(null), [anchorDate]);
+  const currentAnchor = landedAnchor ?? anchorDate;
+  const changed = value !== currentAnchor && value !== '';
   const preview = changed
-    ? anchorMovePreview({ anchor: anchorDate, newAnchor: value, rangeStart, rangeEnd, postCount })
+    ? anchorMovePreview({ anchor: currentAnchor, newAnchor: value, rangeStart, rangeEnd, postCount })
     : null;
 
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -50,7 +54,7 @@ export function CampaignAnchor({
   }, [confirming]);
 
   const move = (to: string, after: (from: string, days: number) => void) => {
-    const from = anchorDate;
+    const from = currentAnchor;
     setMessage(null);
     setUndone(null);
     startTransition(async () => {
@@ -64,6 +68,7 @@ export function CampaignAnchor({
         setMessage(out.reason);
         return;
       }
+      setLandedAnchor(shiftDate(from, out.moved_days));
       after(from, out.moved_days);
       router.refresh();
     });
