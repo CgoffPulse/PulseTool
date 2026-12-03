@@ -11,6 +11,7 @@ import {
 } from './campaign';
 import { currentUser, requireUser } from '@/lib/session';
 import { AGENCY_CLIENT_SLUG } from './overview';
+import { marksAllPlatformsPosted, statusAfterPostedTick } from './posted-sync';
 import { PLATFORMS } from './platforms';
 import {
   ALLOWED_MIME_TYPES,
@@ -92,7 +93,30 @@ export async function updatePost(input: {
     dam_path: string | null;
   }>;
 }) {
+  await requireUser();
   const sb = supabaseServer();
+  // Choosing Posted marks every platform posted in the same transaction, so the
+  // pipeline and the per platform ticks never disagree.
+  if (marksAllPlatformsPosted(input.patch.status)) {
+    const { status: _posted, ...rest } = input.patch;
+    const month_id = await tx(async c => {
+      const found = await c.query<{ month_id: string }>(
+        `update public.posts set status = 'posted' where id = $1 returning month_id`,
+        [input.id],
+      );
+      await c.query(
+        `update public.post_platforms set posted_at = now() where post_id = $1 and posted_at is null`,
+        [input.id],
+      );
+      return found.rows[0]?.month_id ?? null;
+    });
+    if (Object.keys(rest).length === 0) {
+      if (month_id) await stampBuiltBy(month_id);
+      revalidateMonth(input.client_slug, input.month_slug);
+      return;
+    }
+    input = { ...input, patch: rest };
+  }
   // If asset_url is being set for the first time and status is still planned/captured,
   // auto-advance to `edited` so the pipeline reflects reality without a separate click.
   let patch = { ...input.patch };
@@ -166,17 +190,38 @@ export async function markPlatformPosted(input: {
   month_slug: string;
 }): Promise<void> {
   await requireUser();
-  const sb = supabaseServer();
-  const { data, error } = await sb
-    .from('post_platforms')
-    .update({ posted_at: input.posted ? new Date().toISOString() : null })
-    .eq('post_id', input.post_id)
-    .eq('platform', input.platform)
-    .select('id');
-  if (error) throw error;
-  if (!data || data.length === 0) {
-    throw new Error(`Post is not on platform: ${input.platform}`);
-  }
+  // One transaction: the tick and the post status move together. The post row
+  // is locked first so two ticks on the same post cannot both miss the last one.
+  await tx(async c => {
+    const post = await c.query<{ status: PostStatus }>(
+      'select status from public.posts where id = $1 for update',
+      [input.post_id],
+    );
+    const status = post.rows[0]?.status;
+    if (!status) throw new Error('That post could not be found.');
+    const updated = await c.query(
+      `update public.post_platforms
+          set posted_at = case when $3::boolean then now() else null end
+        where post_id = $1 and platform = $2
+        returning id`,
+      [input.post_id, input.platform, input.posted],
+    );
+    if ((updated.rowCount ?? 0) === 0) {
+      throw new Error(`Post is not on platform: ${input.platform}`);
+    }
+    const flags = await c.query<{ posted: boolean }>(
+      'select posted_at is not null as posted from public.post_platforms where post_id = $1',
+      [input.post_id],
+    );
+    const next = statusAfterPostedTick(
+      status,
+      flags.rows.map(r => r.posted),
+      input.posted,
+    );
+    if (next !== status) {
+      await c.query('update public.posts set status = $2 where id = $1', [input.post_id, next]);
+    }
+  });
   revalidateMonth(input.client_slug, input.month_slug);
 }
 
