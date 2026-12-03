@@ -18,14 +18,20 @@ export type CalendarState = 'draft' | 'sent_for_review' | 'approved' | 'changes_
  */
 export function calendarLabel(month: MonthRow): string {
   if (month.kind === 'campaign' && month.range_start && month.range_end) {
-    const start = parseISO(month.range_start);
-    const end = parseISO(month.range_end);
-    const sameYear = start.getFullYear() === end.getFullYear();
-    const startText = format(start, sameYear ? 'MMM d' : 'MMM d, yyyy');
-    const endText = format(end, 'MMM d, yyyy');
-    return `${month.name ?? 'Campaign'}, ${startText} to ${endText}`;
+    return `${month.name ?? 'Campaign'}, ${campaignRangeText(month.range_start, month.range_end)}`;
   }
   return format(parseISO(month.month), 'MMMM yyyy');
+}
+
+/**
+ * A campaign's date range: "Jan 12 to Feb 8, 2027". A range across two years
+ * shows both: "Dec 20, 2026 to Jan 10, 2027".
+ */
+export function campaignRangeText(rangeStart: string, rangeEnd: string): string {
+  const start = parseISO(rangeStart);
+  const end = parseISO(rangeEnd);
+  const sameYear = start.getFullYear() === end.getFullYear();
+  return `${format(start, sameYear ? 'MMM d' : 'MMM d, yyyy')} to ${format(end, 'MMM d, yyyy')}`;
 }
 
 /** `link` is the newest non revoked link for the calendar. */

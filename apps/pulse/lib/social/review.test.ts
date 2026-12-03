@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  campaignRangeText,
   buildSnapshot,
   calendarLabel,
   calendarState,
@@ -237,5 +238,14 @@ describe('isAddedAfterReview', () => {
   });
   it('is false with no link', () => {
     expect(isAddedAfterReview(post(), null)).toBe(false);
+  });
+});
+
+describe('campaignRangeText', () => {
+  it('shows the year once inside one year', () => {
+    expect(campaignRangeText('2027-01-12', '2027-02-08')).toBe('Jan 12 to Feb 8, 2027');
+  });
+  it('shows both years across two', () => {
+    expect(campaignRangeText('2026-12-20', '2027-01-10')).toBe('Dec 20, 2026 to Jan 10, 2027');
   });
 });

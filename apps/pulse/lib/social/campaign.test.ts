@@ -3,8 +3,7 @@ import {
   anchorMonthStart,
   anchorShiftDays,
   shiftCampaign,
-  validateCampaignInput,
-} from './campaign';
+  validateCampaignInput, anchorMovePreview } from './campaign';
 
 const POSTS = [
   { id: 'a', post_date: '2027-01-05' },
@@ -91,5 +90,27 @@ describe('validateCampaignInput', () => {
 
   it('allows a one day range anchored on that day', () => {
     expect(validateCampaignInput({ name: 'Pop up', range_start: '2027-03-01', range_end: '2027-03-01', anchor_date: '2027-03-01' })).toBeNull();
+  });
+});
+
+describe('anchorMovePreview', () => {
+  const base = { anchor: '2027-01-16', rangeStart: '2027-01-12', rangeEnd: '2027-02-08', postCount: 2 };
+
+  it('says how many posts move, how far and where the range lands', () => {
+    const p = anchorMovePreview({ ...base, newAnchor: '2027-01-23' });
+    expect(p.days).toBe(7);
+    expect(p.rangeStart).toBe('2027-01-19');
+    expect(p.rangeEnd).toBe('2027-02-15');
+    expect(p.text).toBe('Moves 2 posts and the range 7 days later: Jan 19 to Feb 15, 2027');
+  });
+
+  it('reads an earlier move and one post', () => {
+    const p = anchorMovePreview({ ...base, postCount: 1, newAnchor: '2027-01-15' });
+    expect(p.text).toBe('Moves 1 post and the range 1 day earlier: Jan 11 to Feb 7, 2027');
+  });
+
+  it('shows both years when the move crosses a year', () => {
+    const p = anchorMovePreview({ ...base, postCount: 0, newAnchor: '2026-12-26' });
+    expect(p.text).toBe('Moves the range 21 days earlier: Dec 22, 2026 to Jan 18, 2027');
   });
 });

@@ -1,5 +1,6 @@
 import { addDays, differenceInCalendarDays, format, isValid, parseISO } from 'date-fns';
 import type { Post } from './types';
+import { campaignRangeText } from './review';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -61,4 +62,42 @@ export function validateCampaignInput(input: {
     return 'The anchor date must fall inside the date range.';
   }
   return null;
+}
+
+export interface AnchorMovePreview {
+  /** Signed days; 0 when the anchor does not move. */
+  days: number;
+  rangeStart: string;
+  rangeEnd: string;
+  /** "Moves 2 posts and the range 7 days later: Jan 19 to Feb 15, 2027" */
+  text: string;
+}
+
+/**
+ * What moving the anchor will do, before it is done: how many posts move, by
+ * how many days, and where the range lands. Mirrors setCampaignAnchor, which
+ * shifts every post, the range and the anchor by the same number of days.
+ */
+export function anchorMovePreview(input: {
+  anchor: string;
+  newAnchor: string;
+  rangeStart: string;
+  rangeEnd: string;
+  postCount: number;
+}): AnchorMovePreview {
+  const days = anchorShiftDays(input.anchor, input.newAnchor);
+  const rangeStart = shiftDate(input.rangeStart, days);
+  const rangeEnd = shiftDate(input.rangeEnd, days);
+  const n = Math.abs(days);
+  const what =
+    input.postCount > 0
+      ? `${input.postCount} ${input.postCount === 1 ? 'post' : 'posts'} and the range`
+      : 'the range';
+  const when = `${n} ${n === 1 ? 'day' : 'days'} ${days < 0 ? 'earlier' : 'later'}`;
+  return {
+    days,
+    rangeStart,
+    rangeEnd,
+    text: `Moves ${what} ${when}: ${campaignRangeText(rangeStart, rangeEnd)}`,
+  };
 }

@@ -3,10 +3,14 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { setCampaignAnchor } from '@/lib/social/actions';
+import { anchorMovePreview } from '@/lib/social/campaign';
+import { campaignRangeText } from '@/lib/social/review';
+import { formatDisplayDate } from '@/lib/social/format-date';
 
 /**
  * The campaign anchor date. Changing it moves every post and the whole range by
- * the same number of days, so it says so before it does.
+ * the same number of days, so it shows what will move and asks before it does,
+ * then offers to undo.
  */
 export function CampaignAnchor({
   monthId,
@@ -28,19 +32,47 @@ export function CampaignAnchor({
 }) {
   const router = useRouter();
   const [value, setValue] = useState(anchorDate);
+  const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** The last move that worked, so it can be undone through the same action. */
+  const [moved, setMoved] = useState<{ from: string; to: string; text: string } | null>(null);
+  const [undone, setUndone] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const changed = value !== anchorDate && value !== '';
+  const preview = changed
+    ? anchorMovePreview({ anchor: anchorDate, newAnchor: value, rangeStart, rangeEnd, postCount })
+    : null;
 
-  const apply = () => {
+  const move = (to: string, after: (from: string) => void) => {
+    const from = anchorDate;
     setMessage(null);
+    setUndone(null);
     startTransition(async () => {
-      const out = await setCampaignAnchor({ month_id: monthId, client_slug: clientSlug, new_anchor: value });
+      const out = await setCampaignAnchor({ month_id: monthId, client_slug: clientSlug, new_anchor: to });
       if (!out.ok) {
         setMessage(out.reason);
         return;
       }
+      after(from);
       router.refresh();
+    });
+  };
+
+  const confirm = () => {
+    if (!preview) return;
+    const text = preview.text.replace(/^Moves /, 'Moved ');
+    const to = value;
+    setConfirming(false);
+    move(to, from => setMoved({ from, to, text }));
+  };
+
+  const undo = () => {
+    if (!moved) return;
+    const back = moved.from;
+    move(back, () => {
+      setValue(back);
+      setMoved(null);
+      setUndone(`Anchor moved back to ${formatDisplayDate(back)}.`);
     });
   };
 
@@ -54,26 +86,74 @@ export function CampaignAnchor({
           <input
             type="date"
             value={value}
-            onChange={e => setValue(e.target.value)}
+            onChange={e => {
+              setValue(e.target.value);
+              setConfirming(false);
+            }}
             className="mt-1 rounded-md border border-cream-dk bg-white px-3 py-2 text-sm text-charcoal"
           />
         </label>
         <button
           type="button"
-          onClick={apply}
-          disabled={!changed || pending}
+          onClick={() => {
+            setMoved(null);
+            setConfirming(true);
+          }}
+          disabled={!changed || pending || confirming}
           className="rounded-md bg-green-deep px-4 py-2 text-xs uppercase tracking-label text-cream transition-colors duration-fast hover:bg-charcoal disabled:opacity-40"
         >
           {pending ? 'Moving' : 'Move anchor'}
         </button>
-        <p className="text-xs text-charcoal/60">
-          Runs {rangeStart} to {rangeEnd}.
-        </p>
+        <p className="text-xs text-charcoal/60">Runs {campaignRangeText(rangeStart, rangeEnd)}.</p>
       </div>
       <p className="mt-3 text-xs text-charcoal/70">
         Moving the anchor moves every post date and the whole range by the same number of days
         {postCount > 0 ? ` (${postCount} ${postCount === 1 ? 'post' : 'posts'})` : ''}.
       </p>
+      {confirming && preview ? (
+        <div
+          role="alertdialog"
+          aria-label="Confirm the anchor move"
+          className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-amber-mid/40 bg-amber-light/30 px-3 py-2 text-sm text-amber-deep"
+        >
+          <span>{preview.text}.</span>
+          <button
+            type="button"
+            onClick={() => setConfirming(false)}
+            className="rounded-md border border-cream-dk bg-white px-3 py-1.5 text-xs uppercase tracking-label text-charcoal hover:border-amber-mid"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={confirm}
+            disabled={pending}
+            className="rounded-md bg-green-deep px-3 py-1.5 text-xs uppercase tracking-label text-cream hover:bg-charcoal disabled:opacity-40"
+          >
+            Confirm
+          </button>
+        </div>
+      ) : null}
+      {moved ? (
+        <div role="status" className="mt-3 flex flex-wrap items-center gap-3 text-sm font-semibold text-green-deep">
+          <span>
+            Anchor moved to {formatDisplayDate(moved.to)}. {moved.text}.
+          </span>
+          <button
+            type="button"
+            onClick={undo}
+            disabled={pending}
+            className="rounded-md border border-cream-dk bg-white px-3 py-1.5 text-xs uppercase tracking-label text-charcoal hover:border-amber-mid disabled:opacity-40"
+          >
+            Undo
+          </button>
+        </div>
+      ) : null}
+      {undone ? (
+        <p role="status" className="mt-3 text-sm font-semibold text-green-deep">
+          {undone}
+        </p>
+      ) : null}
       {reviewedAs ? (
         <p className="mt-2 text-xs font-semibold text-amber-deep">
           The client reviewed this calendar as {reviewedAs}. Their review keeps those dates.
