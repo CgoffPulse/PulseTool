@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { STAGE_BEFORE_POSTED, marksAllPlatformsPosted, statusAfterPostedTick } from './posted-sync';
+import {
+  STAGE_BEFORE_POSTED,
+  statusAfterPlatformSet,
+  statusAfterPostedTick,
+  ticksAfterStatusChange,
+} from './posted-sync';
 
 describe('statusAfterPostedTick', () => {
   it('makes the post Posted when the last unposted platform is ticked', () => {
@@ -25,10 +30,29 @@ describe('statusAfterPostedTick', () => {
   });
 });
 
-describe('marksAllPlatformsPosted', () => {
-  it('is true only for Posted', () => {
-    expect(marksAllPlatformsPosted('posted')).toBe(true);
-    expect(marksAllPlatformsPosted('scheduled')).toBe(false);
-    expect(marksAllPlatformsPosted(undefined)).toBe(false);
+describe('statusAfterPlatformSet', () => {
+  it('is Posted when every platform left is posted', () => {
+    expect(statusAfterPlatformSet('scheduled', [true, true])).toBe('posted');
+  });
+  it('moves a Posted post back one stage when an unposted platform is added', () => {
+    expect(statusAfterPlatformSet('posted', [true, false])).toBe('scheduled');
+  });
+  it('leaves the status with no platforms, or when nothing is posted on a post that was not Posted', () => {
+    expect(statusAfterPlatformSet('posted', [])).toBe('posted');
+    expect(statusAfterPlatformSet('edited', [false])).toBe('edited');
+  });
+});
+
+describe('ticksAfterStatusChange', () => {
+  it('marks every platform when the post becomes Posted', () => {
+    expect(ticksAfterStatusChange('scheduled', 'posted')).toBe('mark_all');
+  });
+  it('clears every tick when a Posted post moves to an earlier stage', () => {
+    expect(ticksAfterStatusChange('posted', 'scheduled')).toBe('clear_all');
+    expect(ticksAfterStatusChange('posted', 'planned')).toBe('clear_all');
+  });
+  it('leaves the ticks for any other change', () => {
+    expect(ticksAfterStatusChange('posted', 'posted')).toBe('none');
+    expect(ticksAfterStatusChange('planned', 'edited')).toBe('none');
   });
 });

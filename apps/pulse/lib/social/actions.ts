@@ -11,7 +11,11 @@ import {
 } from './campaign';
 import { currentUser, requireUser } from '@/lib/session';
 import { AGENCY_CLIENT_SLUG } from './overview';
-import { marksAllPlatformsPosted, statusAfterPostedTick } from './posted-sync';
+import {
+  statusAfterPlatformSet,
+  statusAfterPostedTick,
+  ticksAfterStatusChange,
+} from './posted-sync';
 import { PLATFORMS } from './platforms';
 import {
   ALLOWED_MIME_TYPES,
@@ -74,6 +78,20 @@ export async function createPost(input: {
   revalidateMonth(input.client_slug, input.month_slug);
 }
 
+const POST_PATCH_COLUMNS = [
+  'post_date',
+  'post_time',
+  'platform',
+  'pillar',
+  'content_type',
+  'description',
+  'shoot_id',
+  'status',
+  'asset_ready',
+  'asset_url',
+  'dam_path',
+] as const;
+
 export async function updatePost(input: {
   id: string;
   client_slug: string;
@@ -95,27 +113,43 @@ export async function updatePost(input: {
 }) {
   await requireUser();
   const sb = supabaseServer();
-  // Choosing Posted marks every platform posted in the same transaction, so the
-  // pipeline and the per platform ticks never disagree.
-  if (marksAllPlatformsPosted(input.patch.status)) {
-    const { status: _posted, ...rest } = input.patch;
+  // A status change moves the platform ticks with it, in one transaction with the
+  // whole patch: choosing Posted ticks every platform, and moving a Posted post
+  // back to an earlier stage clears every tick (R43). The post row is locked
+  // first, as markPlatformPosted and setPostPlatforms do.
+  if (input.patch.status !== undefined) {
+    const patch = input.patch;
+    const to = patch.status as PostStatus;
     const month_id = await tx(async c => {
-      const found = await c.query<{ month_id: string }>(
-        `update public.posts set status = 'posted' where id = $1 returning month_id`,
+      const cur = await c.query<{ status: PostStatus }>(
+        'select status from public.posts where id = $1 for update',
         [input.id],
       );
-      await c.query(
-        `update public.post_platforms set posted_at = now() where post_id = $1 and posted_at is null`,
-        [input.id],
+      const from = cur.rows[0]?.status;
+      if (!from) throw new Error('That post could not be found.');
+      // Column names come from this fixed list, never from the caller.
+      const cols = POST_PATCH_COLUMNS.filter(k => patch[k] !== undefined);
+      const updated = await c.query<{ month_id: string }>(
+        `update public.posts set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')}
+          where id = $1 returning month_id`,
+        [input.id, ...cols.map(k => patch[k])],
       );
-      return found.rows[0]?.month_id ?? null;
+      const ticks = ticksAfterStatusChange(from, to);
+      if (ticks === 'mark_all') {
+        await c.query(
+          'update public.post_platforms set posted_at = now() where post_id = $1 and posted_at is null',
+          [input.id],
+        );
+      } else if (ticks === 'clear_all') {
+        await c.query('update public.post_platforms set posted_at = null where post_id = $1', [
+          input.id,
+        ]);
+      }
+      return updated.rows[0]?.month_id ?? null;
     });
-    if (Object.keys(rest).length === 0) {
-      if (month_id) await stampBuiltBy(month_id);
-      revalidateMonth(input.client_slug, input.month_slug);
-      return;
-    }
-    input = { ...input, patch: rest };
+    if (month_id) await stampBuiltBy(month_id);
+    revalidateMonth(input.client_slug, input.month_slug);
+    return;
   }
   // If asset_url is being set for the first time and status is still planned/captured,
   // auto-advance to `edited` so the pipeline reflects reality without a separate click.
@@ -156,29 +190,43 @@ export async function setPostPlatforms(input: {
     if (!allowed.includes(name)) throw new Error(`Unknown platform: ${name}`);
   }
   const wanted = Array.from(new Set(input.platforms));
-  const sb = supabaseServer();
-  const { data: existing, error: readError } = await sb
-    .from('post_platforms')
-    .select('platform')
-    .eq('post_id', input.post_id);
-  if (readError) throw readError;
-  const have = new Set((existing ?? []).map(r => r.platform as string));
-  const toRemove = [...have].filter(name => !wanted.includes(name));
-  const toAdd = wanted.filter(name => !have.has(name));
-  if (toRemove.length > 0) {
-    const { error } = await sb
-      .from('post_platforms')
-      .delete()
-      .eq('post_id', input.post_id)
-      .in('platform', toRemove);
-    if (error) throw error;
-  }
-  if (toAdd.length > 0) {
-    const { error } = await sb
-      .from('post_platforms')
-      .insert(toAdd.map(platform => ({ post_id: input.post_id, platform })));
-    if (error) throw error;
-  }
+  // One transaction: the platform list and the post status move together. The
+  // post row is locked first, as markPlatformPosted does, so the two never interleave.
+  await tx(async c => {
+    const post = await c.query<{ status: PostStatus }>(
+      'select status from public.posts where id = $1 for update',
+      [input.post_id],
+    );
+    const status = post.rows[0]?.status;
+    if (!status) throw new Error('That post could not be found.');
+    const existing = await c.query<{ platform: string }>(
+      'select platform from public.post_platforms where post_id = $1',
+      [input.post_id],
+    );
+    const have = new Set(existing.rows.map(r => r.platform));
+    const dropped = [...have].filter(name => !wanted.includes(name));
+    const added = wanted.filter(name => !have.has(name));
+    if (dropped.length > 0) {
+      await c.query(
+        'delete from public.post_platforms where post_id = $1 and platform = any($2::text[])',
+        [input.post_id, dropped],
+      );
+    }
+    if (added.length > 0) {
+      await c.query(
+        'insert into public.post_platforms (post_id, platform) select $1, unnest($2::text[])',
+        [input.post_id, added],
+      );
+    }
+    const flags = await c.query<{ posted: boolean }>(
+      'select posted_at is not null as posted from public.post_platforms where post_id = $1',
+      [input.post_id],
+    );
+    const next = statusAfterPlatformSet(status, flags.rows.map(r => r.posted));
+    if (next !== status) {
+      await c.query('update public.posts set status = $2 where id = $1', [input.post_id, next]);
+    }
+  });
   revalidateMonth(input.client_slug, input.month_slug);
 }
 
@@ -201,7 +249,7 @@ export async function markPlatformPosted(input: {
     if (!status) throw new Error('That post could not be found.');
     const updated = await c.query(
       `update public.post_platforms
-          set posted_at = case when $3::boolean then now() else null end
+          set posted_at = case when $3::boolean then coalesce(posted_at, now()) else null end
         where post_id = $1 and platform = $2
         returning id`,
       [input.post_id, input.platform, input.posted],

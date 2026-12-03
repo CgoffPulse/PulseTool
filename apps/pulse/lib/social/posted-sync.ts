@@ -24,7 +24,28 @@ export function statusAfterPostedTick(
   return status === 'posted' ? STAGE_BEFORE_POSTED : status;
 }
 
-/** Choosing Posted in the pipeline marks every platform on the post posted. */
-export function marksAllPlatformsPosted(status: PostStatus | undefined): boolean {
-  return status === 'posted';
+/**
+ * The post status after its platform list changed (chips added or removed):
+ * Posted when it has at least one platform and every one is posted, back one
+ * stage when it was Posted and any platform is not, otherwise unchanged.
+ */
+export function statusAfterPlatformSet(status: PostStatus, posted: boolean[]): PostStatus {
+  if (posted.length > 0 && posted.every(Boolean)) return 'posted';
+  if (status === 'posted' && posted.some(p => !p)) return STAGE_BEFORE_POSTED;
+  return status;
+}
+
+/**
+ * What a pipeline status change does to the platform ticks.
+ * - Choosing Posted marks every platform posted.
+ * - Moving a Posted post back to an earlier stage clears every tick (R43).
+ * - Anything else leaves the ticks alone.
+ */
+export function ticksAfterStatusChange(
+  from: PostStatus,
+  to: PostStatus,
+): 'mark_all' | 'clear_all' | 'none' {
+  if (to === 'posted') return from === 'posted' ? 'none' : 'mark_all';
+  if (from === 'posted') return 'clear_all';
+  return 'none';
 }
