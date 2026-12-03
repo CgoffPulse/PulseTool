@@ -24,6 +24,7 @@ export function StatusPipeline({
   size = 'sm',
   showLabel = true,
   stacked = false,
+  disabled = false,
 }: {
   status: PostStatus;
   onChange?: (s: PostStatus) => void;
@@ -31,6 +32,8 @@ export function StatusPipeline({
   showLabel?: boolean;
   /** Label under the pips instead of beside them, for narrow cells. */
   stacked?: boolean;
+  /** Holds the pips while a related save is in flight. */
+  disabled?: boolean;
 }) {
   const idx = postStatusIndex(status);
   const dim = size === 'md' ? 'h-2.5' : 'h-2';
@@ -57,8 +60,9 @@ export function StatusPipeline({
               key={s}
               type="button"
               onClick={() => onChange?.(s)}
+              disabled={disabled}
               aria-label={`Set to ${POST_STATUS_LABEL[s]}`}
-              className="grid place-items-center"
+              className="grid place-items-center disabled:cursor-wait disabled:opacity-60"
             >
               {node}
             </button>

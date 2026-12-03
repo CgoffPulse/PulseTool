@@ -34,6 +34,7 @@ import { cn } from '@/lib/social/utils';
 import { PLATFORMS, platformShortName } from '@/lib/social/platforms';
 import { planningColumns } from '@/lib/social/shoot-support';
 import { removalPrompt } from '@/lib/social/platform-toggle';
+import { chicagoToday } from '@/lib/social/format-date';
 
 const CELL =
   'w-full rounded-md border border-transparent bg-transparent px-2.5 py-2 text-sm text-charcoal placeholder:text-charcoal/35 hover:border-cream-dk focus:border-amber-mid focus:bg-cream-lt focus:outline-none focus:ring-2 focus:ring-amber-mid/20 transition-colors duration-fast';
@@ -83,6 +84,7 @@ export function PlanningGrid({
 }) {
   const router = useRouter();
   const [, start] = useTransition();
+  const [adding, startAdd] = useTransition();
   const [filter, setFilter] = useState<'all' | 'shoot' | 'no_shoot'>('all');
 
   const columns = planningColumns(allowShoots);
@@ -135,6 +137,19 @@ export function PlanningGrid({
     });
   };
 
+  // A status change runs in the row's own transition too, so the row's
+  // platform chips and ticks wait for it (the server may clear or set ticks).
+  const onSetStatus = (
+    run: (cb: () => Promise<void>) => void,
+    id: string,
+    status: PostStatus,
+  ) => {
+    run(async () => {
+      await updatePost({ id, client_slug: clientSlug, month_slug: monthSlug, patch: { status } });
+      router.refresh();
+    });
+  };
+
   const onTogglePosted = (
     run: (cb: () => Promise<void>) => void,
     post_id: string,
@@ -154,8 +169,9 @@ export function PlanningGrid({
   };
 
   const onAddPost = () => {
-    const iso = newPostDate ?? new Date().toISOString().slice(0, 10);
-    start(async () => {
+    // Today in Central time, not the UTC day, which runs ahead in the evening.
+    const iso = newPostDate ?? chicagoToday(new Date());
+    startAdd(async () => {
       await createPost({
         month_id: monthId,
         post_date: iso,
@@ -215,7 +231,8 @@ export function PlanningGrid({
             <button
               type="button"
               onClick={onAddPost}
-              className="inline-flex items-center gap-1.5 rounded-md bg-green-deep px-3.5 py-2 text-xs uppercase tracking-label text-cream hover:bg-charcoal"
+              disabled={adding}
+              className="inline-flex items-center gap-1.5 rounded-md bg-green-deep px-3.5 py-2 text-xs uppercase tracking-label text-cream hover:bg-charcoal disabled:opacity-60"
             >
               <Plus size={13} />
               Post
@@ -274,6 +291,7 @@ export function PlanningGrid({
                       onTogglePosted={(run, platform, posted) =>
                         onTogglePosted(run, p.id, platform, posted)
                       }
+                      onSetStatus={(run, status) => onSetStatus(run, p.id, status)}
                       onPatch={patch => onPatch(p.id, patch)}
                       onDelete={() => onDelete(p.id)}
                       showDate={i === 0}
@@ -343,6 +361,7 @@ function PostRow({
   platformRows,
   onSetPlatforms,
   onTogglePosted,
+  onSetStatus,
   onPatch,
   onDelete,
   showDate,
@@ -364,13 +383,17 @@ function PostRow({
     platform: string,
     posted: boolean,
   ) => void;
+  onSetStatus: (run: (cb: () => Promise<void>) => void, status: PostStatus) => void;
   onPatch: (patch: Partial<Post>) => void;
   onDelete: () => void;
   showDate: boolean;
   clientId?: string | null;
 }) {
   // This row's own transition: only this row's platform controls lock while it saves.
+  // Status changes get their own transition: while one is pending the platform
+  // controls wait, and while a platform change is pending the pipeline waits.
   const [platformBusy, startPlatform] = useTransition();
+  const [statusBusy, startStatus] = useTransition();
   const [description, setDescription] = useState(post.description ?? '');
   return (
     <tr
@@ -475,7 +498,7 @@ function PostRow({
       <td className="w-[176px] px-1.5 py-2 align-middle">
         <PlatformsCell
           rows={platformRows}
-          busy={platformBusy}
+          busy={platformBusy || statusBusy}
           onSet={names => onSetPlatforms(startPlatform, names)}
           onTogglePosted={(platform, posted) => onTogglePosted(startPlatform, platform, posted)}
         />
@@ -501,7 +524,8 @@ function PostRow({
       <td className="w-[156px] px-1.5 py-2 align-middle">
         <StatusPipeline
           status={post.status}
-          onChange={s => onPatch({ status: s })}
+          onChange={s => onSetStatus(startStatus, s)}
+          disabled={platformBusy || statusBusy}
           stacked
         />
       </td>
@@ -542,6 +566,10 @@ function PlatformsCell({
   }, [busy, signature]);
   // A posted platform asks before it goes: removing it deletes its posted date.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus();
+  }, [confirming]);
   const apply = (name: string) => {
     const base = intended.current ?? selected;
     const next = base.includes(name)
@@ -594,7 +622,7 @@ function PlatformsCell({
       </div>
       {confirming && prompt ? (
         <div
-          role="alertdialog"
+          role="group"
           aria-label={prompt}
           className="space-y-1.5 rounded-md border border-amber-mid/40 bg-amber-light/30 px-2 py-1.5 text-[11px] text-amber-deep"
         >
@@ -613,6 +641,7 @@ function PlatformsCell({
               Remove
             </button>
             <button
+              ref={cancelRef}
               type="button"
               onClick={() => setConfirming(null)}
               className="rounded-full border border-cream-dk px-2 py-0.5 text-charcoal/70 hover:border-amber-mid"
