@@ -69,7 +69,7 @@ export default async function CalendarsPage({
       <div className="mt-8 flex flex-wrap items-baseline justify-between gap-3">
         <p className="text-sm text-stone-600">
           {view === 'all'
-            ? 'Every month from this one on.'
+            ? 'Every month from this one on, plus any calendar waiting on a client or sent back with changes.'
             : 'This month and next, plus any calendar waiting on a client or sent back with changes.'}
         </p>
         <Link
