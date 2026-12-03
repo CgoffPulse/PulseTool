@@ -107,6 +107,16 @@ export async function listClientContacts(client_id: string): Promise<ClientConta
   );
 }
 
+/** One contact by id, archived or not: a link keeps naming who it went to. */
+export async function getClientContact(id: string): Promise<ClientContact | null> {
+  return qOne<ClientContact>(
+    `select id, client_id, name, email::text as email, archived
+       from command.client_users
+      where id = $1`,
+    [id],
+  );
+}
+
 /** Newest non revoked review link for the calendar, with its verdict if the client answered. */
 export async function getLatestReviewLink(
   month_id: string,

@@ -19,10 +19,12 @@ import { DAY_POST_LIMIT, overflowLabel } from '@/lib/social/day-overflow';
 import { currentUser } from '@/lib/session';
 import { calendarState, canSendForReview, isAddedAfterReview } from '@/lib/social/review';
 import {
+  getClientContact,
   getLatestAnsweredReviewLink,
   getLatestReviewLinkForRender,
   listClientContacts,
 } from '@/lib/social/review-queries';
+import { contactDisplayName, reviewSentLine } from '@/lib/social/send-copy';
 import { SendForReview } from '@/components/social/send-for-review';
 
 const TYPE_DOT: Record<ContentType, string> = {
@@ -75,6 +77,15 @@ export async function CalendarView({
   const reviewState = calendarState(latest?.link ?? null, latest?.verdict ?? null);
   const check = canSendForReview(ctx.posts, reviewState);
   const sameMaker = Boolean(user && ctx.month.built_by && user.email === ctx.month.built_by);
+  // Who the newest live link went to, and the answer once there is one.
+  const sentTo = latest
+    ? contactDisplayName(
+        contacts.find(c => c.id === latest.link.client_user_id) ??
+          (await getClientContact(latest.link.client_user_id)),
+      )
+    : null;
+  const sentLine =
+    latest && sentTo ? reviewSentLine(sentTo, latest.link.created_at, latest.verdict ?? null) : null;
 
   let rangeStart: Date;
   let rangeEnd: Date;
@@ -132,6 +143,8 @@ export async function CalendarView({
           : false
       }
       activeLinkContactId={reviewState === 'sent_for_review' && latest ? latest.link.client_user_id : null}
+      activeLinkContactName={sentTo}
+      sentLine={sentLine}
       sameMaker={sameMaker}
       linearWarning={ctx.month.linear_warning}
     />

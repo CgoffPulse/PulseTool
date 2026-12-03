@@ -12,6 +12,12 @@ import {
 } from '@/lib/social/review-actions';
 import { cn } from '@/lib/social/utils';
 import { formatDisplayDate } from '@/lib/social/format-date';
+import {
+  LINK_ONCE_MESSAGE,
+  RESEND_HINT,
+  REVOKED_MESSAGE,
+  revokePrompt,
+} from '@/lib/social/send-copy';
 
 const STATE_LABEL: Record<CalendarState, string> = {
   draft: 'Draft',
@@ -38,6 +44,8 @@ export function SendForReview({
   activeLinkExpires,
   activeLinkExpired,
   activeLinkContactId,
+  activeLinkContactName = null,
+  sentLine = null,
   sameMaker,
   linearWarning,
 }: {
@@ -56,6 +64,10 @@ export function SendForReview({
   activeLinkExpired: boolean;
   /** Who the active link was sent to, so a resend goes to the same person. */
   activeLinkContactId: string | null;
+  /** That contact's name, for the revoke question. */
+  activeLinkContactName?: string | null;
+  /** "Sent to Ana Lopez on Dec 3, 2026." plus the answer once there is one. */
+  sentLine?: string | null;
   /** The signed in person is also the one who built the calendar. */
   sameMaker: boolean;
   /** Why the last Linear comment failed, or null when it did not. */
@@ -69,6 +81,8 @@ export function SendForReview({
   const [message, setMessage] = useState<string | null>(null);
   const [reviewUrl, setReviewUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirmingRevoke, setConfirmingRevoke] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const addContact = () => {
@@ -98,6 +112,7 @@ export function SendForReview({
 
   const send = () => {
     setMessage(null);
+    setNotice(null);
     setCopied(false);
     startTransition(async () => {
       try {
@@ -118,6 +133,8 @@ export function SendForReview({
   const revoke = () => {
     if (!activeLinkId) return;
     setMessage(null);
+    setNotice(null);
+    setConfirmingRevoke(false);
     startTransition(async () => {
       try {
         const res = await revokeReviewLink({
@@ -126,8 +143,10 @@ export function SendForReview({
           client_slug: clientSlug,
           month_slug: monthSlug,
         });
-        if (res.ok) setReviewUrl(null);
-        else setMessage(res.reason);
+        if (res.ok) {
+          setReviewUrl(null);
+          setNotice(REVOKED_MESSAGE);
+        } else setMessage(res.reason);
       } catch {
         setMessage('Could not revoke that link.');
       }
@@ -138,6 +157,7 @@ export function SendForReview({
     if (!activeLinkId) return;
     const sendTo = activeLinkContactId ?? contactId;
     setMessage(null);
+    setNotice(null);
     setCopied(false);
     startTransition(async () => {
       try {
@@ -227,14 +247,48 @@ export function SendForReview({
         </div>
       ) : null}
 
+      {sentLine && !reviewUrl ? <p className="mt-3 text-sm text-charcoal">{sentLine}</p> : null}
+
       {state === 'sent_for_review' && activeLinkId && !activeLinkExpired ? (
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-charcoal/70">
-          {activeLinkExpires ? (
-            <span>Link expires {formatDisplayDate(activeLinkExpires)}.</span>
+        <div className="mt-3 space-y-3 text-sm text-charcoal/70">
+          <div className="flex flex-wrap items-center gap-3">
+            {activeLinkExpires ? (
+              <span>Link expires {formatDisplayDate(activeLinkExpires)}.</span>
+            ) : null}
+            {!confirmingRevoke ? (
+              <button
+                type="button"
+                onClick={() => setConfirmingRevoke(true)}
+                disabled={pending}
+                className={secondary}
+              >
+                Revoke link
+              </button>
+            ) : null}
+          </div>
+          {confirmingRevoke ? (
+            <div
+              role="alertdialog"
+              aria-label="Revoke the review link"
+              className="flex flex-wrap items-center gap-3 rounded-md border border-amber-mid/40 bg-amber-light/30 px-3 py-2 text-amber-deep"
+            >
+              <span>{revokePrompt(activeLinkContactName ?? 'the client contact')}</span>
+              <button type="button" onClick={() => setConfirmingRevoke(false)} className={secondary}>
+                Cancel
+              </button>
+              <button type="button" onClick={revoke} disabled={pending} className={primary}>
+                Revoke
+              </button>
+            </div>
           ) : null}
-          <button type="button" onClick={revoke} disabled={pending} className={secondary}>
-            Revoke link
-          </button>
+          {!reviewUrl ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span>{RESEND_HINT}</span>
+              <button type="button" onClick={revokeAndResend} disabled={pending} className={secondary}>
+                Resend
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -332,10 +386,12 @@ export function SendForReview({
             >
               Open
             </a>
+            <button type="button" onClick={() => setReviewUrl(null)} className={secondary}>
+              Done
+            </button>
           </div>
-          <p className="text-sm text-charcoal/70">
-            Pulse delivers this link. The tool sends nothing to the client. It is shown once, so copy it now.
-          </p>
+          <p className="text-sm font-semibold text-amber-deep">{LINK_ONCE_MESSAGE}</p>
+          <p className="text-sm text-charcoal/70">Pulse delivers this link. The tool sends nothing to the client.</p>
         </div>
       ) : null}
 
@@ -349,6 +405,12 @@ export function SendForReview({
             Retry
           </button>
         </div>
+      ) : null}
+
+      {notice ? (
+        <p role="status" className="mt-3 text-sm font-semibold text-green-deep">
+          {notice}
+        </p>
       ) : null}
 
       {message ? (
