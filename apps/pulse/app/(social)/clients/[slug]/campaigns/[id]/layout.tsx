@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { getCampaign, getClientBySlug } from '@/lib/social/queries';
 import { calendarLabel } from '@/lib/social/review';
 import { CampaignTabs } from '@/components/social/campaign-tabs';
+import { CalendarHeading } from '@/components/social/calendar-heading';
 
 export default async function CampaignLayout({
   params,
@@ -18,12 +19,12 @@ export default async function CampaignLayout({
 
   return (
     <div className="space-y-8">
-      <div className="flex items-end justify-between border-b border-cream-dk/60">
-        <CampaignTabs base={`/clients/${slug}/campaigns/${id}`} />
-        <div className="pb-3 text-xs uppercase tracking-eyebrow text-charcoal/45">
-          Campaign · {calendarLabel(campaign)}
-        </div>
-      </div>
+      <CalendarHeading
+        clientName={client.name}
+        clientSlug={slug}
+        label={`Campaign · ${calendarLabel(campaign)}`}
+        tabs={<CampaignTabs base={`/clients/${slug}/campaigns/${id}`} />}
+      />
       {children}
     </div>
   );
