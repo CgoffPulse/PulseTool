@@ -177,4 +177,16 @@ describe('setCampaignAnchor', () => {
     expect(out).toEqual({ ok: true, moved_days: 0 });
     expect(client.query).toHaveBeenCalledTimes(1);
   });
+
+  it('refuses when the stored anchor is not the one the person saw', async () => {
+    client.query.mockResolvedValueOnce({ rows: [{ anchor_date: '2027-01-30' }] });
+    const out = await setCampaignAnchor({
+      month_id: MONTH_ID,
+      client_slug: 'dough-nation-pizza',
+      new_anchor: '2027-02-06',
+      expected_anchor: '2027-01-23',
+    });
+    expect(out).toEqual({ ok: false, reason: 'This campaign changed. Reload and try again.' });
+    expect(client.query).toHaveBeenCalledTimes(1);
+  });
 });

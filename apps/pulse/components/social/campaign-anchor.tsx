@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { setCampaignAnchor } from '@/lib/social/actions';
-import { anchorMovePreview } from '@/lib/social/campaign';
+import { anchorMovePreview, shiftDate } from '@/lib/social/campaign';
 import { campaignRangeText } from '@/lib/social/review';
 import { formatDisplayDate } from '@/lib/social/format-date';
 
@@ -43,27 +43,41 @@ export function CampaignAnchor({
     ? anchorMovePreview({ anchor: anchorDate, newAnchor: value, rangeStart, rangeEnd, postCount })
     : null;
 
-  const move = (to: string, after: (from: string) => void) => {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // The question is inline, not modal: put focus on its safe answer.
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus();
+  }, [confirming]);
+
+  const move = (to: string, after: (from: string, days: number) => void) => {
     const from = anchorDate;
     setMessage(null);
     setUndone(null);
     startTransition(async () => {
-      const out = await setCampaignAnchor({ month_id: monthId, client_slug: clientSlug, new_anchor: to });
+      const out = await setCampaignAnchor({
+        month_id: monthId,
+        client_slug: clientSlug,
+        new_anchor: to,
+        expected_anchor: from,
+      });
       if (!out.ok) {
         setMessage(out.reason);
         return;
       }
-      after(from);
+      after(from, out.moved_days);
       router.refresh();
     });
   };
 
   const confirm = () => {
     if (!preview) return;
-    const text = preview.text.replace(/^Moves /, 'Moved ');
-    const to = value;
     setConfirming(false);
-    move(to, from => setMoved({ from, to, text }));
+    move(value, (from, days) => {
+      // Built from what the server moved, not from what was previewed.
+      const landed = shiftDate(from, days);
+      const done = anchorMovePreview({ anchor: from, newAnchor: landed, rangeStart, rangeEnd, postCount });
+      setMoved({ from, to: landed, text: done.text.replace(/^Moves /, 'Moved ') });
+    });
   };
 
   const undo = () => {
@@ -112,12 +126,13 @@ export function CampaignAnchor({
       </p>
       {confirming && preview ? (
         <div
-          role="alertdialog"
+          role="group"
           aria-label="Confirm the anchor move"
           className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-amber-mid/40 bg-amber-light/30 px-3 py-2 text-sm text-amber-deep"
         >
           <span>{preview.text}.</span>
           <button
+            ref={cancelRef}
             type="button"
             onClick={() => setConfirming(false)}
             className="rounded-md border border-cream-dk bg-white px-3 py-1.5 text-xs uppercase tracking-label text-charcoal hover:border-amber-mid"

@@ -912,6 +912,8 @@ export async function setCampaignAnchor(input: {
   month_id: string;
   client_slug: string;
   new_anchor: string;
+  /** The anchor the person saw. A different stored anchor means someone moved it meanwhile. */
+  expected_anchor?: string;
 }): Promise<AnchorResult> {
   await requireUser();
   if (!validDay(input.new_anchor)) {
@@ -928,6 +930,9 @@ export async function setCampaignAnchor(input: {
     );
     const current = found.rows[0]?.anchor_date;
     if (!current) return { ok: false, reason: 'That campaign could not be found.' };
+    if (input.expected_anchor !== undefined && input.expected_anchor !== current) {
+      return { ok: false, reason: 'This campaign changed. Reload and try again.' };
+    }
     const delta = anchorShiftDays(current, input.new_anchor);
     if (!Number.isFinite(delta)) return { ok: false, reason: 'Enter a valid anchor date.' };
     if (delta === 0) return { ok: true, moved_days: 0 };
