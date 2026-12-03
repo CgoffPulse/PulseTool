@@ -59,3 +59,31 @@ describe('newPostAnchorDate', () => {
     expect(newPostAnchorDate('month', campaign)).toBeNull();
   });
 });
+
+describe('newPostAnchorDate with a range', () => {
+  const camp = { anchor_date: '2027-01-16', range_start: '2027-01-12', range_end: '2027-01-15' };
+
+  it('picks the first day in the range with no post', () => {
+    expect(newPostAnchorDate('campaign', camp, [])).toBe('2027-01-12');
+    expect(newPostAnchorDate('campaign', camp, ['2027-01-12', '2027-01-13'])).toBe('2027-01-14');
+  });
+
+  it('ignores posts outside the range', () => {
+    expect(newPostAnchorDate('campaign', camp, ['2027-01-11', '2027-01-12'])).toBe('2027-01-13');
+  });
+
+  it('falls back to the anchor when every day has a post', () => {
+    expect(
+      newPostAnchorDate('campaign', camp, ['2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15']),
+    ).toBe('2027-01-16');
+  });
+
+  it('crosses a month end', () => {
+    const c = { anchor_date: '2027-01-31', range_start: '2027-01-31', range_end: '2027-02-02' };
+    expect(newPostAnchorDate('campaign', c, ['2027-01-31'])).toBe('2027-02-01');
+  });
+
+  it('leaves a monthly calendar on its own default', () => {
+    expect(newPostAnchorDate('month', camp, [])).toBeNull();
+  });
+});

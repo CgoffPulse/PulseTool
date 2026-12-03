@@ -233,6 +233,25 @@ describe('validationGates', () => {
     expect(gates[3].status).toBe('ok'); // all 4 assigned to Trey
   });
 
+  it('drops the four shoot gates on a campaign and counts only the rest', () => {
+    const campaign = {
+      ...ctx,
+      strategic_frame: null,
+      month: { ...ctx.month, kind: 'campaign' as const, name: 'Launch', range_start: '2026-05-01', range_end: '2026-05-31' },
+    };
+    const names = validationGates(campaign).map(g => g.name);
+    expect(names).not.toContain('Contracted shoots set');
+    expect(names).not.toContain('Shoot dates');
+    expect(names).not.toContain('Shoot types selected');
+    expect(names).not.toContain('Shoots assigned to people');
+    expect(names).toHaveLength(3);
+    // The same calendar as a month still fails gate 1 with no frame.
+    expect(validationGates({ ...campaign, month: ctx.month })[0]).toMatchObject({
+      name: 'Contracted shoots set',
+      status: 'fix',
+    });
+  });
+
   it('fixes gate 1 when contracted is unset', () => {
     const noFrame = { ...ctx, strategic_frame: null };
     const gates = validationGates(noFrame);

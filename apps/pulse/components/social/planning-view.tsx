@@ -79,7 +79,7 @@ export async function PlanningView({
           shoots={visibleShoots(mode, ctx.shoots)}
           allowShoots={allowShoots}
           shootNote={shootNote}
-          newPostDate={newPostAnchorDate(mode, ctx.month)}
+          newPostDate={newPostAnchorDate(mode, ctx.month, ctx.posts.map(p => p.post_date))}
           templates={templates}
           clientId={client.id}
           people={people}
