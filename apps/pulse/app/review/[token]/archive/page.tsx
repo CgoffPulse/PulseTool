@@ -41,7 +41,7 @@ export default async function ReviewArchivePage({
   let calendars: ArchivedCalendar[];
   let hasOlder: boolean;
   try {
-    ({ calendars, hasOlder } = await listApprovedCalendarsForContact(view.link.client_user_id, page));
+    ({ calendars, hasOlder } = await listApprovedCalendarsForContact(view.link.client_user_id, view.link.id, page));
   } catch (err) {
     console.error('review archive: lookup failed:', err instanceof Error ? err.message : 'unknown error');
     return <LinkStatusMessage message={UNAVAILABLE_MESSAGE} />;

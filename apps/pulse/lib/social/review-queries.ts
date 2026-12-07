@@ -209,6 +209,8 @@ export async function resolveReviewToken(token: string): Promise<{
 // Approved calendars for the client that owns the contact. Scoped through
 // command.client_users.client_id, so another client's links never match.
 // Selects no ids, emails, minted_by or secrets: only what the archive renders.
+// A link opens only the calendars approved by the time it was sent, plus its
+// own, so an old or forwarded link never shows later plans.
 export const APPROVED_ARCHIVE_SQL = `
   select pt.snapshot, v.responded_at
     from command.portal_tokens pt
@@ -217,6 +219,10 @@ export const APPROVED_ARCHIVE_SQL = `
    where pt.purpose = 'approval'
      and pt.artifact_kind = 'calendar'
      and cu.client_id = (select o.client_id from command.client_users o where o.id = $1)
+     and (
+       pt.id = $4
+       or v.responded_at <= (select s.created_at from command.portal_tokens s where s.id = $4)
+     )
    order by v.responded_at desc, pt.created_at desc, pt.id desc
    limit $2 offset $3`;
 
@@ -232,9 +238,14 @@ export interface ArchivedCalendar {
   approvedAt: string;
 }
 
-/** Page `page` (1 based) of the approved calendars for the client behind `client_user_id`, newest first. */
+/**
+ * Page `page` (1 based) of the approved calendars for the client behind
+ * `client_user_id`, newest first, as seen through link `link_id`: only those
+ * approved by the time that link was sent, plus its own calendar.
+ */
 export async function listApprovedCalendarsForContact(
   client_user_id: string,
+  link_id: string,
   page = 1,
 ): Promise<{ calendars: ArchivedCalendar[]; hasOlder: boolean }> {
   const n = Number.isInteger(page) && page >= 1 ? page : 1;
@@ -242,6 +253,7 @@ export async function listApprovedCalendarsForContact(
     client_user_id,
     ARCHIVE_PAGE_SIZE + 1,
     (n - 1) * ARCHIVE_PAGE_SIZE,
+    link_id,
   ]);
   return {
     calendars: rows

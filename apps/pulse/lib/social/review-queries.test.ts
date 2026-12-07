@@ -141,12 +141,13 @@ describe('listApprovedCalendarsForContact', () => {
     db.q.mockResolvedValueOnce([
       { snapshot: LINK_ROW.snapshot, responded_at: new Date('2026-12-03T00:00:00.000Z') },
     ]);
-    expect(await listApprovedCalendarsForContact('u1')).toEqual({
+    expect(await listApprovedCalendarsForContact('u1', 't1')).toEqual({
       calendars: [{ snapshot: LINK_ROW.snapshot, approvedAt: '2026-12-03T00:00:00.000Z' }],
       hasOlder: false,
     });
     const [sql, params] = db.q.mock.calls[0];
-    expect(params).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, 0]);
+    expect(params).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, 0, 't1']);
+    expect(sql).toMatch(/pt\.id = \$4\s+or v\.responded_at <= \(select s\.created_at from command\.portal_tokens s where s\.id = \$4\)/);
     expect(sql).toMatch(/limit \$2 offset \$3/);
     expect(sql).toMatch(/v\.verdict = 'approved'/);
     expect(sql).toMatch(/cu\.client_id = \(select o\.client_id from command\.client_users o where o\.id = \$1\)/);
@@ -164,10 +165,10 @@ describe('archive paging', () => {
 
   it('returns one page and says whether older calendars exist', async () => {
     db.q.mockResolvedValueOnce(Array.from({ length: ARCHIVE_PAGE_SIZE + 1 }, (_, i) => row(i + 1)));
-    const out = await listApprovedCalendarsForContact('u1', 2);
+    const out = await listApprovedCalendarsForContact('u1', 't1', 2);
     expect(out.calendars).toHaveLength(ARCHIVE_PAGE_SIZE);
     expect(out.hasOlder).toBe(true);
-    expect(db.q.mock.calls[0][1]).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, ARCHIVE_PAGE_SIZE]);
+    expect(db.q.mock.calls[0][1]).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, ARCHIVE_PAGE_SIZE, 't1']);
   });
 
   it('orders by a unique tiebreaker last, so pages never repeat or skip a calendar', () => {
@@ -176,8 +177,8 @@ describe('archive paging', () => {
 
   it('treats a bad page number as page 1', async () => {
     db.q.mockResolvedValueOnce([]);
-    expect(await listApprovedCalendarsForContact('u1', 0)).toEqual({ calendars: [], hasOlder: false });
-    expect(db.q.mock.calls[0][1]).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, 0]);
+    expect(await listApprovedCalendarsForContact('u1', 't1', 0)).toEqual({ calendars: [], hasOlder: false });
+    expect(db.q.mock.calls[0][1]).toEqual(['u1', ARCHIVE_PAGE_SIZE + 1, 0, 't1']);
   });
 
   it('reads ?page= strictly', () => {
