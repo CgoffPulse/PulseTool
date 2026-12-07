@@ -1,6 +1,7 @@
 import { addMonths, differenceInBusinessDays, endOfMonth, format, parseISO } from 'date-fns';
 import { chicagoMonthStart, chicagoToday } from './format-date';
 import { calendarLabel, calendarState, type CalendarState } from './review';
+import { DEFAULT_REVIEW_DUE_DAY, sendByDate, sendStatus, type SendStatus } from './send-by';
 import { PULSE_HOUSE_SLUG, type CalendarKind, type MonthRow, type ReviewLink, type ReviewVerdict } from './types';
 
 export const REVIEW_WINDOW_BUSINESS_DAYS = 3;
@@ -115,6 +116,10 @@ export interface OverviewRow {
   overdue: boolean;
   /** The calendar is unanswered and its newest link is past `expires_at`. */
   linkExpired: boolean;
+  /** yyyy-mm-dd the calendar should go to the client by; null for a campaign. */
+  sendBy: string | null;
+  /** Set only for a draft or sent back calendar with a send-by date. */
+  sendStatus: SendStatus | null;
 }
 
 /** Whole business days after `from`, up to and including `to`. Never negative. */
@@ -187,6 +192,7 @@ export function buildOverview(input: OverviewInput, today: Date, view: OverviewV
 
       const counts = countsByMonth.get(month.id) ?? { posts: 0, posted: 0 };
       const linkExpired = waiting && link !== null && Date.parse(link.expires_at) <= today.getTime();
+      const sendBy = sendByDate(month);
       const outstanding =
         waiting && link && !linkExpired
           ? businessDaysBetween(parseISO(chicagoToday(new Date(link.created_at))), parseISO(todayIso))
@@ -206,10 +212,13 @@ export function buildOverview(input: OverviewInput, today: Date, view: OverviewV
         businessDaysOutstanding: outstanding,
         overdue: outstanding !== null && outstanding > REVIEW_WINDOW_BUSINESS_DAYS,
         linkExpired,
+        sendBy,
+        sendStatus: sendStatus(state, sendBy, todayIso),
       });
     }
 
     if (!hasThisMonth) {
+      const sendBy = sendByDate({ kind: 'monthly', month: thisMonth, review_due_day: DEFAULT_REVIEW_DUE_DAY });
       rows.push({
         clientName: client.name,
         clientSlug: client.slug,
@@ -224,14 +233,16 @@ export function buildOverview(input: OverviewInput, today: Date, view: OverviewV
         businessDaysOutstanding: null,
         overdue: false,
         linkExpired: false,
+        sendBy,
+        sendStatus: sendStatus('draft', sendBy, todayIso),
       });
     }
   }
 
   // Waiting rows first, then expired rows (a stalled calendar must not sink
-  // out of sight), then everything else.
+  // out of sight), then calendars late to send, then everything else.
   const tier = (r: OverviewRow): number =>
-    r.businessDaysOutstanding !== null ? 0 : r.linkExpired ? 1 : 2;
+    r.businessDaysOutstanding !== null ? 0 : r.linkExpired ? 1 : r.sendStatus === 'late' ? 2 : 3;
 
   return rows.sort((a, b) => {
     const ta = tier(a);
@@ -244,6 +255,11 @@ export function buildOverview(input: OverviewInput, today: Date, view: OverviewV
     if (ta <= 1) {
       const t = Date.parse(a.sentAt as string) - Date.parse(b.sentAt as string);
       if (t !== 0) return t;
+    }
+    if (ta === 2) {
+      // Earliest send-by first: the one most overdue to send.
+      const d = (a.sendBy as string).localeCompare(b.sendBy as string);
+      if (d !== 0) return d;
     }
     return (
       a.clientName.localeCompare(b.clientName) ||
@@ -258,7 +274,8 @@ export interface NotStartedLine {
   monthSlug: string;
   /** "December 2026" */
   monthLabel: string;
-  clients: Array<{ name: string; slug: string; href: string }>;
+  /** `late`: the client's calendar for this month is past its send-by date. */
+  clients: Array<{ name: string; slug: string; href: string; late: boolean }>;
 }
 
 /**
@@ -283,6 +300,7 @@ export function splitNotStarted(rows: OverviewRow[]): { rows: OverviewRow[]; not
       name: r.clientName,
       slug: r.clientSlug,
       href: `/clients/${r.clientSlug}/months/${r.monthSlug}/planning`,
+      late: r.sendStatus === 'late',
     });
   }
   const notStarted = [...byMonth.values()].sort((a, b) => a.monthSlug.localeCompare(b.monthSlug));

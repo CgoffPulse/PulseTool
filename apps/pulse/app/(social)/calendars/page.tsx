@@ -9,6 +9,7 @@ import {
   type OverviewRow,
 } from '@/lib/social/overview';
 import { listOverviewInput } from '@/lib/social/review-queries';
+import { sendByLabel } from '@/lib/social/send-by';
 import type { CalendarState } from '@/lib/social/review';
 import { cn } from '@/lib/utils';
 import { NewCampaignForm } from '@/components/social/new-campaign-form';
@@ -24,7 +25,19 @@ const STATE_LABEL: Record<CalendarState, string> = {
 
 function Outstanding({ row }: { row: OverviewRow }) {
   if (row.linkExpired) return <span className="font-medium text-charcoal">Link expired</span>;
-  if (row.businessDaysOutstanding === null) return <span className="text-stone-400">None</span>;
+  if (row.businessDaysOutstanding === null) {
+    if (row.sendStatus === 'late' && row.sendBy) {
+      return <span className="font-semibold text-warn">Late to send, due {sendByLabel(row.sendBy)}</span>;
+    }
+    if (row.sendStatus && row.sendBy) {
+      return (
+        <span className={row.sendStatus === 'due_soon' ? 'font-medium text-charcoal' : 'text-stone-600'}>
+          Send by {sendByLabel(row.sendBy)}
+        </span>
+      );
+    }
+    return <span className="text-stone-400">None</span>;
+  }
   const n = row.businessDaysOutstanding;
   return (
     <span className={cn('font-medium', row.overdue ? 'text-bad' : 'text-charcoal')}>
@@ -91,6 +104,7 @@ export default async function CalendarsPage({
                   <Link href={c.href} className="text-green-deep underline underline-offset-2 hover:text-green-mid">
                     {c.name}
                   </Link>
+                  {c.late ? <span className="font-semibold text-warn"> (late)</span> : null}
                 </span>
               ))}
             </li>

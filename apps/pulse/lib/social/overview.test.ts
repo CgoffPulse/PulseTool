@@ -559,6 +559,8 @@ describe('splitNotStarted', () => {
     businessDaysOutstanding: null,
     overdue: false,
     linkExpired: false,
+    sendBy: '2026-11-20',
+    sendStatus: 'late',
     ...over,
   });
 
@@ -566,7 +568,14 @@ describe('splitNotStarted', () => {
     const out = splitNotStarted([
       row({ clientName: 'Michelle Brock', clientSlug: 'brock', monthId: '' }),
       row({ clientName: 'El Pueblito', clientSlug: 'pueblito' }),
-      row({ clientName: 'Zeta', clientSlug: 'zeta', monthSlug: '2027-01', calendarLabel: 'January 2027' }),
+      row({
+        clientName: 'Zeta',
+        clientSlug: 'zeta',
+        monthSlug: '2027-01',
+        calendarLabel: 'January 2027',
+        sendBy: '2026-12-20',
+        sendStatus: 'on_track',
+      }),
       row({ clientName: 'Busy', clientSlug: 'busy', posts: 3 }),
     ]);
     expect(out.rows.map((r) => r.clientSlug)).toEqual(['busy']);
@@ -575,14 +584,14 @@ describe('splitNotStarted', () => {
         monthSlug: '2026-12',
         monthLabel: 'December 2026',
         clients: [
-          { name: 'El Pueblito', slug: 'pueblito', href: '/clients/pueblito/months/2026-12/planning' },
-          { name: 'Michelle Brock', slug: 'brock', href: '/clients/brock/months/2026-12/planning' },
+          { name: 'El Pueblito', slug: 'pueblito', href: '/clients/pueblito/months/2026-12/planning', late: true },
+          { name: 'Michelle Brock', slug: 'brock', href: '/clients/brock/months/2026-12/planning', late: true },
         ],
       },
       {
         monthSlug: '2027-01',
         monthLabel: 'January 2027',
-        clients: [{ name: 'Zeta', slug: 'zeta', href: '/clients/zeta/months/2027-01/planning' }],
+        clients: [{ name: 'Zeta', slug: 'zeta', href: '/clients/zeta/months/2027-01/planning', late: false }],
       },
     ]);
   });
@@ -594,5 +603,112 @@ describe('splitNotStarted', () => {
     ]);
     expect(out.rows).toHaveLength(2);
     expect(out.notStarted).toEqual([]);
+  });
+});
+
+describe('buildOverview send-by', () => {
+  const sentBack = (id: string, artifact: string): { links: ReviewLink[]; verdicts: ReviewVerdict[] } => ({
+    links: [link({ id, artifact_id: artifact })],
+    verdicts: [
+      {
+        id: `v-${id}`,
+        portal_token_id: id,
+        verdict: 'changes_requested',
+        responder_name: 'Ana',
+        note: null,
+        responded_at: THU.toISOString(),
+      },
+    ],
+  });
+
+  it('gives drafts and sent back calendars a send-by date and status', () => {
+    const back = sentBack('lj', 'jan');
+    const rows = buildOverview(
+      input({
+        months: [month({ id: 'dec', month: '2026-12-01' }), month({ id: 'jan', month: '2027-01-01', review_due_day: 5 })],
+        ...back,
+      }),
+      MON,
+      'current',
+    );
+    const dec = rows.find((r) => r.monthId === 'dec');
+    const jan = rows.find((r) => r.monthId === 'jan');
+    expect(dec).toMatchObject({ state: 'draft', sendBy: '2026-11-20', sendStatus: 'late' });
+    // Dec 5 is before Monday Dec 7.
+    expect(jan).toMatchObject({ state: 'changes_requested', sendBy: '2026-12-05', sendStatus: 'late' });
+  });
+
+  it('marks due soon and on track by calendar days', () => {
+    const rows = buildOverview(
+      input({
+        months: [
+          month({ id: 'dec', month: '2026-12-01', review_due_day: 31 }),
+          month({ id: 'jan', month: '2027-01-01', review_due_day: 9 }),
+        ],
+      }),
+      MON,
+      'current',
+    );
+    // A due day of 31 clamps to Nov 30: late.
+    expect(rows.find((r) => r.monthId === 'dec')).toMatchObject({ sendBy: '2026-11-30', sendStatus: 'late' });
+    expect(rows.find((r) => r.monthId === 'jan')).toMatchObject({ sendBy: '2026-12-09', sendStatus: 'due_soon' });
+    const later = buildOverview(input({ months: [month({ id: 'jan', month: '2027-01-01' })] }), MON, 'current');
+    expect(later.find((r) => r.monthId === 'jan')).toMatchObject({ sendBy: '2026-12-20', sendStatus: 'on_track' });
+  });
+
+  it('leaves waiting, approved and campaign rows without a status', () => {
+    const rows = buildOverview(
+      input({
+        months: [
+          month({ id: 'dec', month: '2026-12-01' }),
+          month({ id: 'jan', month: '2027-01-01' }),
+          month({ id: 'camp', kind: 'campaign', range_start: '2026-12-10', range_end: '2026-12-20' }),
+        ],
+        links: [link({ id: 'ld', artifact_id: 'dec' }), link({ id: 'lj', artifact_id: 'jan' })],
+        verdicts: [
+          {
+            id: 'vj',
+            portal_token_id: 'lj',
+            verdict: 'approved',
+            responder_name: 'Ana',
+            note: null,
+            responded_at: THU.toISOString(),
+          },
+        ],
+      }),
+      MON,
+      'current',
+    );
+    expect(rows.find((r) => r.monthId === 'dec')).toMatchObject({ state: 'sent_for_review', sendStatus: null });
+    expect(rows.find((r) => r.monthId === 'jan')).toMatchObject({ state: 'approved', sendStatus: null });
+    expect(rows.find((r) => r.monthId === 'camp')).toMatchObject({ sendBy: null, sendStatus: null });
+  });
+
+  it('marks the empty placeholder for this month late after the 20th of last month', () => {
+    const rows = buildOverview(input({ months: [] }), MON, 'current');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ monthId: '', sendBy: '2026-11-20', sendStatus: 'late' });
+  });
+
+  it('sorts late rows after rows waiting on a client and before the rest', () => {
+    const rows = buildOverview(
+      input({
+        clients: [
+          { id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] },
+          { id: 'c2', name: 'Beta', slug: 'beta', service_lines: ['content'] },
+          { id: 'c3', name: 'Gamma', slug: 'gamma', service_lines: ['content'] },
+        ],
+        months: [
+          month({ id: 'a-dec', client_id: 'c1', month: '2026-12-01' }),
+          month({ id: 'a-jan', client_id: 'c1', month: '2027-01-01' }),
+          month({ id: 'b-dec', client_id: 'c2', month: '2026-12-01', review_due_day: 10 }),
+          month({ id: 'g-dec', client_id: 'c3', month: '2026-12-01' }),
+        ],
+        links: [link({ id: 'lg', artifact_id: 'g-dec' })],
+      }),
+      MON,
+      'current',
+    );
+    expect(rows.map((r) => r.monthId)).toEqual(['g-dec', 'b-dec', 'a-dec', 'a-jan']);
   });
 });
