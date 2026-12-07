@@ -209,7 +209,7 @@ describe('listOverviewInput', () => {
     await listOverviewInput(new Date('2026-12-01T03:00:00Z'));
     const [sql, params] = db.q.mock.calls[1];
     expect(sql).toMatch(/from public\.months m/);
-    expect(params).toEqual([['c1'], '2026-11-01', '2026-11-30', null, null]);
+    expect(params).toEqual([['c1'], '2026-11-01', '2026-11-30', null, null, null]);
   });
 
   it('bounds the default view to this month and next, in Chicago', async () => {
@@ -218,9 +218,9 @@ describe('listOverviewInput', () => {
     db.q.mockResolvedValueOnce([{ id: 'c1', name: 'Alpha', slug: 'alpha', service_lines: ['content'] }]);
     await listOverviewInput(new Date('2026-12-01T03:00:00Z'), 'current');
     const [sql, params] = db.q.mock.calls[1];
-    expect(params).toEqual([['c1'], '2026-11-01', '2026-11-30', '2026-12-01', '2026-12-31']);
+    expect(params).toEqual([['c1'], '2026-11-01', '2026-11-30', '2026-12-01', '2026-12-31', '2026-09-01']);
     // Calendars answered with changes requested stay loaded whatever their month.
-    expect(sql).toMatch(/in \('unanswered', 'changes_requested'\)/);
+    expect(sql).toMatch(/s.state = 'changes_requested'[\s\S]*\$6::date/);
   });
 
   it('never loads the agency record as a client', async () => {

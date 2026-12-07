@@ -70,7 +70,7 @@ export default async function CalendarsPage({
         <p className="text-sm text-stone-600">
           {view === 'all'
             ? 'Every month from this one on, plus any calendar waiting on a client or sent back with changes.'
-            : 'This month and next, plus any calendar waiting on a client or sent back with changes.'}
+            : 'This month and next, plus any calendar waiting on a client, and any sent back with changes in the last two months.'}
         </p>
         <Link
           href={view === 'all' ? '/calendars' : '/calendars?view=all'}

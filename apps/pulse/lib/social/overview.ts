@@ -35,7 +35,16 @@ export interface OverviewWindow {
   lastMonth: string | null;
   /** Campaigns starting on or before this day, or null for no bound. */
   campaignStartBy: string | null;
+  /**
+   * Sent back calendars show from this month start on (monthly by month,
+   * campaigns by their end), or null for every month. Waiting calendars
+   * always show.
+   */
+  sentBackSince: string | null;
 }
+
+/** How many months back a calendar sent back with changes stays in the default view. */
+export const SENT_BACK_MONTHS = 2;
 
 /** The months and days a view shows, in Chicago time whatever the server zone. */
 export function overviewWindow(now: Date, view: OverviewView): OverviewWindow {
@@ -48,13 +57,16 @@ export function overviewWindow(now: Date, view: OverviewView): OverviewWindow {
     nextMonth,
     lastMonth: view === 'all' ? null : nextMonth,
     campaignStartBy: view === 'all' ? null : format(endOfMonth(next), 'yyyy-MM-dd'),
+    sentBackSince:
+      view === 'all' ? null : format(addMonths(parseISO(thisMonth), -SENT_BACK_MONTHS), 'yyyy-MM-dd'),
   };
 }
 
 /**
  * Whether a calendar belongs in the overview. A calendar waiting on the client
- * (overdue or expired included) or sent back with changes shows in every view,
- * whatever its month. Otherwise a monthly calendar shows inside the window and
+ * (overdue or expired included) shows in every view, whatever its month. One
+ * sent back with changes shows in every view from `sentBackSince` on, judged by
+ * its month, or by its end for a campaign. Otherwise a monthly calendar shows inside the window and
  * a campaign shows while it has not ended and, in the default view, once it
  * starts by the end of next month.
  */
@@ -63,7 +75,11 @@ export function showInOverview(
   state: CalendarState,
   win: OverviewWindow,
 ): boolean {
-  if (state === 'sent_for_review' || state === 'changes_requested') return true;
+  if (state === 'sent_for_review') return true;
+  if (state === 'changes_requested') {
+    const last = month.kind === 'campaign' ? (month.range_end ?? month.month) : month.month;
+    if (win.sentBackSince === null || last >= win.sentBackSince) return true;
+  }
   if (month.kind === 'campaign') {
     if (month.range_end !== null && month.range_end < win.today) return false;
     return win.campaignStartBy === null || month.range_start === null || month.range_start <= win.campaignStartBy;

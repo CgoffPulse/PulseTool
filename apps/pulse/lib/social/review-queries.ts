@@ -309,18 +309,28 @@ export async function listOverviewInput(today: Date, view: OverviewView = 'all')
                  order by t.created_at desc
                  limit 1
               ) l
-             where coalesce(
-               (select v.verdict
-                  from command.review_verdicts v
-                 where v.portal_token_id = l.id
-                 order by v.responded_at desc
-                 limit 1),
-               'unanswered'
-             ) in ('unanswered', 'changes_requested')
+             cross join lateral (
+               select coalesce(
+                 (select v.verdict
+                    from command.review_verdicts v
+                   where v.portal_token_id = l.id
+                   order by v.responded_at desc
+                   limit 1),
+                 'unanswered'
+               ) as state
+             ) s
+             where s.state = 'unanswered'
+                or (
+                  s.state = 'changes_requested'
+                  and (
+                    $6::date is null
+                    or (case when m.kind = 'campaign' then coalesce(m.range_end, m.month) else m.month end) >= $6::date
+                  )
+                )
           )
         )
       order by m.month`,
-    [clientIds, win.thisMonth, win.today, win.lastMonth, win.campaignStartBy],
+    [clientIds, win.thisMonth, win.today, win.lastMonth, win.campaignStartBy, win.sentBackSince],
   );
   const monthIds = months.map((m) => m.id);
 

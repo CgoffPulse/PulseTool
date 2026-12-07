@@ -463,12 +463,14 @@ describe('overviewWindow', () => {
       nextMonth: '2027-01-01',
       lastMonth: '2027-01-01',
       campaignStartBy: '2027-01-31',
+      sentBackSince: '2026-10-01',
     });
   });
   it('has no upper bound for all months', () => {
     const w = overviewWindow(THU, 'all');
     expect(w.lastMonth).toBeNull();
     expect(w.campaignStartBy).toBeNull();
+    expect(w.sentBackSince).toBeNull();
   });
   it('reads the month in Chicago on a UTC instant past midnight', () => {
     // 03:00Z Fri Jan 1 is still Dec 31 in Chicago.
@@ -489,10 +491,19 @@ describe('showInOverview', () => {
     expect(showInOverview(m({ month: '2027-02-01' }), 'draft', win)).toBe(false);
     expect(showInOverview(m({ month: '2027-02-01' }), 'draft', all)).toBe(true);
   });
-  it('shows a calendar waiting on the client or sent back with changes, of any month', () => {
+  it('shows a calendar waiting on the client, of any month', () => {
     expect(showInOverview(m({ month: '2026-09-01' }), 'sent_for_review', win)).toBe(true);
     expect(showInOverview(m({ month: '2027-05-01' }), 'changes_requested', win)).toBe(true);
     expect(showInOverview(m({ month: '2026-09-01' }), 'approved', win)).toBe(false);
+  });
+  it('shows a calendar sent back with changes only from two months back by default', () => {
+    expect(showInOverview(m({ month: '2026-10-01' }), 'changes_requested', win)).toBe(true);
+    expect(showInOverview(m({ month: '2026-09-01' }), 'changes_requested', win)).toBe(false);
+    expect(showInOverview(m({ month: '2026-09-01' }), 'changes_requested', all)).toBe(true);
+    const c = m({ kind: 'campaign', month: '2026-08-01', range_start: '2026-08-20', range_end: '2026-10-05' });
+    expect(showInOverview(c, 'changes_requested', win)).toBe(true);
+    const old = m({ kind: 'campaign', month: '2026-08-01', range_start: '2026-08-20', range_end: '2026-09-25' });
+    expect(showInOverview(old, 'changes_requested', win)).toBe(false);
   });
   it('shows a campaign that has not ended and starts by the end of next month', () => {
     const c = (range_start: string, range_end: string) =>
