@@ -19,7 +19,10 @@ export type SendStatus = 'late' | 'due_soon' | 'on_track';
 export function sendByDate(month: Pick<MonthRow, 'kind' | 'month' | 'review_due_day'>): string | null {
   if (month.kind !== 'monthly') return null;
   const prev = addMonths(parseISO(month.month.slice(0, 7) + '-01'), -1);
-  const day = Math.min(Math.max(1, Math.trunc(month.review_due_day)), getDaysInMonth(prev));
+  const stored = month.review_due_day;
+  // A missing or out of range day falls back to the default instead of throwing.
+  const due = Number.isFinite(stored) && stored >= 1 ? Math.trunc(stored) : DEFAULT_REVIEW_DUE_DAY;
+  const day = Math.min(due, getDaysInMonth(prev));
   return format(new Date(prev.getFullYear(), prev.getMonth(), day), 'yyyy-MM-dd');
 }
 

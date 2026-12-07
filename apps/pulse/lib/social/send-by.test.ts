@@ -14,6 +14,12 @@ describe('sendByDate', () => {
     expect(sendByDate(monthly('2027-03-01', 5))).toBe('2027-02-05');
   });
 
+  it('falls back to the default day for a missing or zero day, and clamps a large one', () => {
+    expect(sendByDate(monthly('2026-12-01', 0))).toBe('2026-11-20');
+    expect(sendByDate({ ...monthly('2026-12-01'), review_due_day: undefined as unknown as number })).toBe('2026-11-20');
+    expect(sendByDate(monthly('2026-12-01', 99))).toBe('2026-11-30');
+  });
+
   it('crosses the year for January', () => {
     expect(sendByDate(monthly('2027-01-01'))).toBe('2026-12-20');
   });
