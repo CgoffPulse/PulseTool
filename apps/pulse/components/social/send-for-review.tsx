@@ -12,7 +12,6 @@ import {
 } from '@/lib/social/review-actions';
 import { cn } from '@/lib/social/utils';
 import { formatDisplayDate } from '@/lib/social/format-date';
-import { sendByLabel } from '@/lib/social/send-by';
 import {
   LINK_ONCE_MESSAGE,
   RESEND_HINT,
@@ -49,7 +48,7 @@ export function SendForReview({
   sentLine = null,
   sameMaker,
   linearWarning,
-  sendBy = null,
+  sendByLine = null,
   sendLate = false,
 }: {
   monthId: string;
@@ -75,9 +74,9 @@ export function SendForReview({
   sameMaker: boolean;
   /** Why the last Linear comment failed, or null when it did not. */
   linearWarning: string | null;
-  /** yyyy-mm-dd this calendar should go to the client by, while it is not with them; null for none. */
-  sendBy?: string | null;
-  /** Today in Chicago is past `sendBy`. */
+  /** "Send to the client by Nov 20." while the calendar is not with the client; null for none. */
+  sendByLine?: string | null;
+  /** Today in Chicago is past the send-by date. */
   sendLate?: boolean;
 }) {
   const [contacts, setContacts] = useState(initialContacts);
@@ -251,13 +250,13 @@ export function SendForReview({
         </p>
       ) : null}
 
-      {sendBy && (state === 'draft' || state === 'changes_requested') && !reviewUrl ? (
+      {sendByLine && !reviewUrl ? (
         sendLate ? (
           <p className="mt-3 rounded-md border border-amber-mid/40 bg-amber-light/30 px-3 py-2 text-sm font-semibold text-amber-deep">
-            Send to the client by {sendByLabel(sendBy)}. This calendar is late.
+            {sendByLine}
           </p>
         ) : (
-          <p className="mt-3 text-sm text-charcoal">Send to the client by {sendByLabel(sendBy)}.</p>
+          <p className="mt-3 text-sm text-charcoal">{sendByLine}</p>
         )
       ) : null}
 

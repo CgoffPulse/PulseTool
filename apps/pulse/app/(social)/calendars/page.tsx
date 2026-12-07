@@ -9,7 +9,8 @@ import {
   type OverviewRow,
 } from '@/lib/social/overview';
 import { listOverviewInput } from '@/lib/social/review-queries';
-import { sendByLabel } from '@/lib/social/send-by';
+import { sendByCopy } from '@/lib/social/send-by';
+import { chicagoToday } from '@/lib/social/format-date';
 import type { CalendarState } from '@/lib/social/review';
 import { cn } from '@/lib/utils';
 import { NewCampaignForm } from '@/components/social/new-campaign-form';
@@ -23,20 +24,22 @@ const STATE_LABEL: Record<CalendarState, string> = {
   changes_requested: 'Changes requested',
 };
 
-function Outstanding({ row }: { row: OverviewRow }) {
+function Outstanding({ row, today }: { row: OverviewRow; today: string }) {
   if (row.linkExpired) return <span className="font-medium text-charcoal">Link expired</span>;
   if (row.businessDaysOutstanding === null) {
-    if (row.sendStatus === 'late' && row.sendBy) {
-      return <span className="font-semibold text-warn">Late to send, due {sendByLabel(row.sendBy)}</span>;
-    }
-    if (row.sendStatus && row.sendBy) {
-      return (
-        <span className={row.sendStatus === 'due_soon' ? 'font-medium text-charcoal' : 'text-stone-600'}>
-          Send by {sendByLabel(row.sendBy)}
-        </span>
-      );
-    }
-    return <span className="text-stone-400">None</span>;
+    const copy = sendByCopy(row.state, row.sendBy, today);
+    if (!copy) return <span className="text-stone-400">None</span>;
+    return (
+      <span
+        className={cn(
+          copy.status === 'late' && 'font-semibold text-warn',
+          copy.status === 'due_soon' && 'font-medium text-charcoal',
+          copy.status === 'on_track' && 'text-stone-600',
+        )}
+      >
+        {copy.short}
+      </span>
+    );
   }
   const n = row.businessDaysOutstanding;
   return (
@@ -54,6 +57,7 @@ export default async function CalendarsPage({
 }) {
   const view = overviewView((await searchParams).view);
   const today = new Date();
+  const todayIso = chicagoToday(today);
   const input = await listOverviewInput(today, view);
   const all = buildOverview(input, today, view);
   const { rows, notStarted } = splitNotStarted(all);
@@ -151,7 +155,7 @@ export default async function CalendarsPage({
                   <td className="px-4 py-3 text-right tabular-nums">{row.posts}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{row.posted}</td>
                   <td className="px-4 py-3">
-                    <Outstanding row={row} />
+                    <Outstanding row={row} today={todayIso} />
                   </td>
                 </tr>
               );

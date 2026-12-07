@@ -37,7 +37,39 @@ export function sendStatus(state: CalendarState, sendBy: string | null, today: s
   return 'on_track';
 }
 
-/** A send-by date as "Nov 20". */
-export function sendByLabel(sendBy: string): string {
-  return format(parseISO(sendBy), 'MMM d');
+/**
+ * A send-by date as "Nov 20", or "Oct 20, 2025" when it falls outside the
+ * Chicago year of `today` (yyyy-mm-dd).
+ */
+export function sendByLabel(sendBy: string, today: string): string {
+  return format(parseISO(sendBy), sendBy.slice(0, 4) === today.slice(0, 4) ? 'MMM d' : 'MMM d, yyyy');
+}
+
+export interface SendByCopy {
+  status: SendStatus;
+  /** Overview cell: "Send by Nov 20", "Late to resend, due Nov 20". */
+  short: string;
+  /** Send panel: "Send to the client by Nov 20." */
+  panel: string;
+}
+
+/**
+ * The send-by wording for a calendar not yet with the client. A calendar sent
+ * back with changes went out once already, so it is "resend". Null whenever
+ * `sendStatus` is null.
+ */
+export function sendByCopy(state: CalendarState, sendBy: string | null, today: string): SendByCopy | null {
+  const status = sendStatus(state, sendBy, today);
+  if (status === null || sendBy === null) return null;
+  const verb = state === 'changes_requested' ? 'resend' : 'send';
+  const Verb = verb === 'send' ? 'Send' : 'Resend';
+  const date = sendByLabel(sendBy, today);
+  return {
+    status,
+    short: status === 'late' ? `Late to ${verb}, due ${date}` : `${Verb} by ${date}`,
+    panel:
+      status === 'late'
+        ? `${Verb} to the client by ${date}. This calendar is late.`
+        : `${Verb} to the client by ${date}.`,
+  };
 }

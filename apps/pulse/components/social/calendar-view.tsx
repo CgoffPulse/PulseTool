@@ -27,7 +27,7 @@ import {
 import { contactDisplayName, reviewSentLine } from '@/lib/social/send-copy';
 import { SendForReview } from '@/components/social/send-for-review';
 import { chicagoToday } from '@/lib/social/format-date';
-import { sendByDate, sendStatus } from '@/lib/social/send-by';
+import { sendByCopy, sendByDate } from '@/lib/social/send-by';
 
 const TYPE_DOT: Record<ContentType, string> = {
   reel: 'bg-rust-300',
@@ -127,7 +127,7 @@ export async function CalendarView({
     shootsByDay.set(s.scheduled_date, arr);
   }
 
-  const sendBy = sendByDate(ctx.month);
+  const sendBy = sendByCopy(reviewState, sendByDate(ctx.month), chicagoToday(new Date()));
 
   return (
     <>
@@ -151,8 +151,8 @@ export async function CalendarView({
       sentLine={sentLine}
       sameMaker={sameMaker}
       linearWarning={ctx.month.linear_warning}
-      sendBy={sendBy}
-      sendLate={sendStatus(reviewState, sendBy, chicagoToday(new Date())) === 'late'}
+      sendByLine={sendBy?.panel ?? null}
+      sendLate={sendBy?.status === 'late'}
     />
     <div className="overflow-hidden rounded-2xl border border-cream-dk/60 bg-white shadow-card">
       <div className="grid grid-cols-7 border-b border-cream-dk/60 bg-cream-lt/60">
