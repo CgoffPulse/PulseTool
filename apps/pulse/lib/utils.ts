@@ -29,3 +29,14 @@ export function timeAgo(iso: string | null | undefined): string {
   if (mo < 12) return `${mo}mo ago`;
   return `${Math.floor(mo / 12)}y ago`;
 }
+
+/**
+ * Up to two initials from an email's local part, for tight chrome:
+ * "christian.flores@x.com" is "CF", "christian@x.com" is "C".
+ */
+export function emailInitials(email: string): string {
+  const local = email.split('@')[0] ?? '';
+  const parts = local.split(/[._+-]+/).filter(p => /[a-z0-9]/i.test(p));
+  const letters = parts.slice(0, 2).map(p => p.match(/[a-z0-9]/i)![0].toUpperCase());
+  return letters.join('') || '?';
+}

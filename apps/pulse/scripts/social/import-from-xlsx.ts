@@ -266,12 +266,24 @@ async function importStrategicFrames(
 async function importOnscMay2026(wb: XLSX.WorkBook, clientId: string) {
   const month = '2026-05-01';
 
-  await sb.from('months').upsert({ client_id: clientId, month }, { onConflict: 'client_id,month' });
+  // months has only a partial unique index (monthly kind), which upsert cannot target.
+  const { data: existingMonth } = await sb
+    .from('months')
+    .select('id')
+    .eq('client_id', clientId)
+    .eq('month', month)
+    .eq('kind', 'monthly')
+    .maybeSingle();
+  if (!existingMonth) {
+    const { error: monthErr } = await sb.from('months').insert({ client_id: clientId, month });
+    if (monthErr) throw monthErr;
+  }
   const { data: monthRow } = await sb
     .from('months')
     .select('id')
     .eq('client_id', clientId)
     .eq('month', month)
+    .eq('kind', 'monthly')
     .single();
   if (!monthRow) throw new Error('month row missing');
   const monthId = monthRow.id as string;

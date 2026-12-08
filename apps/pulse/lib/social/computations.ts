@@ -237,8 +237,20 @@ export function validationGates(ctx: MonthContext): ValidationGate[] {
       : { name: 'Coverage gaps resolved', status: 'fix', detail: `${short} content type(s) short on plan` }
   );
 
+  // Campaign planning is post only (R31): the shoot gates do not apply, so they
+  // neither show nor count toward the green total or the Ready or Hold state.
+  if (ctx.month.kind === 'campaign') {
+    return gates.filter(g => !CAMPAIGN_HIDDEN_GATES.has(g.name));
+  }
   return gates;
 }
+
+const CAMPAIGN_HIDDEN_GATES = new Set([
+  'Contracted shoots set',
+  'Shoot dates',
+  'Shoot types selected',
+  'Shoots assigned to people',
+]);
 
 // ============================================================================
 // Header KPIs (Production Plan top strip)

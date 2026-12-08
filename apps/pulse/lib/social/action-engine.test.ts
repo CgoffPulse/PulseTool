@@ -46,6 +46,7 @@ const christian: Person = { id: 'p_chr', name: 'Christian', role: 'strategy', ro
 
 const may: MonthRow = {
   id: 'm_may', client_id: 'c1', month: '2026-05-01', cadence_override: null, status: 'draft',
+  kind: 'monthly', name: null, range_start: null, range_end: null, anchor_date: null, sent_at: null, built_by: null, review_due_day: 20, linear_warning: null,
 };
 
 const tplPartner: ShootTemplate = {
@@ -394,6 +395,7 @@ describe('detectRideAlongOpportunity', () => {
   const pulseMonth: MonthRow = {
     id: 'm_pulse_may', client_id: 'c_pulse', month: '2026-05-01',
     cadence_override: null, status: 'draft',
+    kind: 'monthly', name: null, range_start: null, range_end: null, anchor_date: null, sent_at: null, built_by: null, review_due_day: 20, linear_warning: null,
   };
 
   it('fires when an unbundled Pulse post sits within 14 days of a non-Pulse shoot', () => {

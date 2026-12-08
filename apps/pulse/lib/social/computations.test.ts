@@ -119,7 +119,8 @@ const POSTS: Post[] = POST_SPECS.map(([date, type, bundle], i) => ({
 }));
 
 const ctx: MonthContext = {
-  month: { id: 'm', client_id: 'c', month: '2026-05-01', cadence_override: null, status: 'draft' },
+  month: { id: 'm', client_id: 'c', month: '2026-05-01', cadence_override: null, status: 'draft',
+    kind: 'monthly', name: null, range_start: null, range_end: null, anchor_date: null, sent_at: null, built_by: null, review_due_day: 20, linear_warning: null },
   client: { id: 'c', name: 'ONSC', slug: 'onsc', color: '#000', archived: false },
   strategic_frame: {
     id: 'sf',
@@ -230,6 +231,25 @@ describe('validationGates', () => {
     expect(gates[1].status).toBe('ok'); // all 4 contracted shoots have dates
     expect(gates[2].status).toBe('ok'); // all 4 contracted shoots have types
     expect(gates[3].status).toBe('ok'); // all 4 assigned to Trey
+  });
+
+  it('drops the four shoot gates on a campaign and counts only the rest', () => {
+    const campaign = {
+      ...ctx,
+      strategic_frame: null,
+      month: { ...ctx.month, kind: 'campaign' as const, name: 'Launch', range_start: '2026-05-01', range_end: '2026-05-31' },
+    };
+    const names = validationGates(campaign).map(g => g.name);
+    expect(names).not.toContain('Contracted shoots set');
+    expect(names).not.toContain('Shoot dates');
+    expect(names).not.toContain('Shoot types selected');
+    expect(names).not.toContain('Shoots assigned to people');
+    expect(names).toHaveLength(3);
+    // The same calendar as a month still fails gate 1 with no frame.
+    expect(validationGates({ ...campaign, month: ctx.month })[0]).toMatchObject({
+      name: 'Contracted shoots set',
+      status: 'fix',
+    });
   });
 
   it('fixes gate 1 when contracted is unset', () => {

@@ -867,6 +867,7 @@ export async function getClientSnapshot(clientId: string): Promise<ClientSnapsho
           `with this_month as (
              select id from months
               where client_id = $1
+                and kind = 'monthly'
                 and date_trunc('month', month) = date_trunc('month', current_date)
            )
            select

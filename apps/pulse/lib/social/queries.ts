@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { supabaseServer } from './supabase/server';
 import type {
   CaptureItem,
@@ -11,6 +12,7 @@ import type {
   Person,
   PersonRole,
   Post,
+  PostPlatform,
   RecurringExpectation,
   Shoot,
   ShootTemplate,
@@ -20,13 +22,18 @@ import type {
 
 // ============================================================================
 // Read helpers used by Server Components.
+//
+// A few are wrapped in React `cache` because a layout and its page both ask
+// for the same row in one request (the client by slug, the campaign, people,
+// shoot templates). `cache` dedupes within one server render only; outside
+// React Server Components it calls straight through.
 // ============================================================================
 
 // ============================================================================
 // People + notifications (Phase 2.1)
 // ============================================================================
 
-export async function listPeople(): Promise<Person[]> {
+export const listPeople = cache(async function listPeople(): Promise<Person[]> {
   const sb = supabaseServer();
   const { data, error } = await sb
     .from('people')
@@ -35,7 +42,7 @@ export async function listPeople(): Promise<Person[]> {
     .order('name');
   if (error) throw error;
   return (data ?? []) as Person[];
-}
+});
 
 export async function getPersonById(id: string): Promise<Person | null> {
   const sb = supabaseServer();
@@ -100,7 +107,7 @@ export async function listClients(): Promise<Client[]> {
   return (data ?? []) as Client[];
 }
 
-export async function getClientBySlug(slug: string): Promise<Client | null> {
+export const getClientBySlug = cache(async function getClientBySlug(slug: string): Promise<Client | null> {
   const sb = supabaseServer();
   const { data, error } = await sb
     .from('clients')
@@ -109,9 +116,9 @@ export async function getClientBySlug(slug: string): Promise<Client | null> {
     .maybeSingle();
   if (error) throw error;
   return (data as Client) ?? null;
-}
+});
 
-export async function listShootTemplates(): Promise<ShootTemplate[]> {
+export const listShootTemplates = cache(async function listShootTemplates(): Promise<ShootTemplate[]> {
   const sb = supabaseServer();
   const { data, error } = await sb
     .from('shoot_templates')
@@ -119,7 +126,7 @@ export async function listShootTemplates(): Promise<ShootTemplate[]> {
     .order('name');
   if (error) throw error;
   return (data ?? []) as ShootTemplate[];
-}
+});
 
 export async function listHolidays(): Promise<Holiday[]> {
   const sb = supabaseServer();
@@ -169,6 +176,7 @@ export async function getOrCreateMonth(
     .select('*')
     .eq('client_id', client_id)
     .eq('month', monthIso)
+    .eq('kind', 'monthly')
     .maybeSingle();
   if (existing.error) throw existing.error;
   if (existing.data) return existing.data as MonthRow;
@@ -186,6 +194,7 @@ export async function listAllMonths(): Promise<MonthRow[]> {
   const { data, error } = await sb
     .from('months')
     .select('*')
+    .eq('kind', 'monthly')
     .order('month', { ascending: false });
   if (error) throw error;
   return (data ?? []) as MonthRow[];
@@ -234,6 +243,7 @@ export async function listMonthsForClient(client_id: string): Promise<MonthRow[]
     .from('months')
     .select('*')
     .eq('client_id', client_id)
+    .eq('kind', 'monthly')
     .order('month', { ascending: false });
   if (error) throw error;
   return (data ?? []) as MonthRow[];
@@ -260,6 +270,38 @@ export async function listPosts(month_id: string): Promise<Post[]> {
     .order('sort_index', { ascending: true });
   if (error) throw error;
   return (data ?? []) as Post[];
+}
+
+/** Files uploaded to the creative bucket for a calendar's posts, oldest first. */
+export async function listUploadedCreative(
+  month_id: string,
+): Promise<Array<{ post_id: string; label: string | null }>> {
+  const sb = supabaseServer();
+  const { data, error } = await sb
+    .from('assets')
+    .select('post_id, label, posts!inner(month_id)')
+    .eq('provider', 'supabase')
+    .eq('posts.month_id', month_id)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map(r => ({ post_id: r.post_id as string, label: (r.label as string | null) ?? null }));
+}
+
+/** One request: post_platforms joined to the calendar's posts, oldest first. */
+export async function listPostPlatforms(month_id: string): Promise<PostPlatform[]> {
+  const sb = supabaseServer();
+  const { data, error } = await sb
+    .from('post_platforms')
+    .select('id, post_id, platform, posted_at, posts!inner(month_id)')
+    .eq('posts.month_id', month_id)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map(r => ({
+    id: r.id as string,
+    post_id: r.post_id as string,
+    platform: r.platform as string,
+    posted_at: (r.posted_at as string | null) ?? null,
+  }));
 }
 
 export async function listCaptureItems(shoot_id: string): Promise<CaptureItem[]> {
@@ -304,7 +346,7 @@ export async function loadEngineSnapshot(today: Date) {
   ] = await Promise.all([
     sb.from('clients').select('*').eq('archived', false),
     sb.from('people').select('*').eq('archived', false),
-    sb.from('months').select('*'),
+    sb.from('months').select('*').eq('kind', 'monthly'),
     sb.from('posts').select('*'),
     sb.from('shoots').select('*'),
     sb.from('shoot_templates').select('*'),
@@ -389,6 +431,42 @@ export async function buildMonthContext(
   monthIso: string
 ): Promise<MonthContext> {
   const month = await getOrCreateMonth(client.id, monthIso);
+  return contextForMonth(client, month, monthIso);
+}
+
+/**
+ * A campaign calendar by id. Null unless the row is a campaign that belongs to
+ * this client, so a campaign URL under another client's slug is a 404.
+ */
+export const getCampaign = cache(async function getCampaign(
+  client_id: string,
+  id: string
+): Promise<MonthRow | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  const sb = supabaseServer();
+  const { data, error } = await sb
+    .from('months')
+    .select('*')
+    .eq('id', id)
+    .eq('client_id', client_id)
+    .eq('kind', 'campaign')
+    .maybeSingle();
+  if (error) throw error;
+  return (data as MonthRow) ?? null;
+});
+
+export async function buildCampaignContext(
+  client: Client,
+  campaign: MonthRow
+): Promise<MonthContext> {
+  return contextForMonth(client, campaign, campaign.month);
+}
+
+async function contextForMonth(
+  client: Client,
+  month: MonthRow,
+  monthIso: string
+): Promise<MonthContext> {
   const [strategic_frame, quota, shoots, posts, templates] = await Promise.all([
     getCurrentStrategicFrame(client.id),
     getQuota(client.id, monthIso),

@@ -22,9 +22,12 @@ const STATUS_LABEL: Record<string, string> = {
 export function CoveragePanel({
   ctx,
   variant = 'rail',
+  layout = 'stack',
 }: {
   ctx: MonthContext;
   variant?: 'rail' | 'full';
+  /** `row` sets the three blocks side by side on wide screens, under the planning grid. */
+  layout?: 'stack' | 'row';
 }) {
   const rows = coverageRows(ctx);
   const k = monthKpis(ctx);
@@ -33,7 +36,7 @@ export function CoveragePanel({
   const allGreen = okGates === gates.length;
 
   return (
-    <div className="space-y-6">
+    <div className={layout === 'row' ? 'grid items-start gap-6 lg:grid-cols-3' : 'space-y-6'}>
       <Scoreboard
         kpis={k}
         okGates={okGates}

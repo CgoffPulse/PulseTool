@@ -23,9 +23,12 @@ function makePool(): Pool {
       'PG_URL is not set. Add it to apps/pulse/.env.local — see .env.example.'
     );
   }
+  // Local Supabase Postgres does not speak SSL; every other host keeps it.
+  const host = new URL(cs).hostname;
+  const isLocal = host === '127.0.0.1' || host === 'localhost';
   return new Pool({
     connectionString: cs,
-    ssl: { rejectUnauthorized: false },
+    ssl: isLocal ? false : { rejectUnauthorized: false },
     max: 10,
     idleTimeoutMillis: 30_000,
   });

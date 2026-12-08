@@ -13,6 +13,7 @@ import {
   FolderGit2,
   Inbox,
   LayoutGrid,
+  LogOut,
   Megaphone,
   Menu,
   ShieldCheck,
@@ -21,7 +22,8 @@ import {
   X,
 } from 'lucide-react';
 import { BrandMark } from './brand-mark';
-import { cn } from '@/lib/utils';
+import { cn, emailInitials } from '@/lib/utils';
+import { signOut } from '@/app/auth/actions';
 
 const PRIMARY_NAV: Array<{
   href: string;
@@ -46,7 +48,7 @@ const PRIMARY_NAV: Array<{
     href: '/calendar',
     label: 'Calendar',
     icon: <CalendarDays size={14} />,
-    matcher: p => p.startsWith('/calendar'),
+    matcher: p => p === '/calendar' || p.startsWith('/calendar/'),
   },
   {
     href: '/people',
@@ -85,12 +87,14 @@ const SECONDARY: SecondarySection[] = [
     icon: <Megaphone size={14} />,
     rootMatcher: p =>
       p.startsWith('/workbench') ||
+      p.startsWith('/calendars') ||
       p.startsWith('/notifications') ||
       p.startsWith('/holidays') ||
       p.startsWith('/shoot-templates') ||
       p.startsWith('/admin'),
     items: [
       { href: '/workbench', label: 'Content workbench' },
+      { href: '/calendars', label: 'Calendars' },
       { href: '/notifications', label: 'Notifications' },
       { href: '/holidays', label: 'Holidays' },
       { href: '/shoot-templates', label: 'Shoot templates' },
@@ -155,7 +159,13 @@ const SECONDARY: SecondarySection[] = [
   },
 ];
 
-export function TopBar({ pendingApprovals = 0 }: { pendingApprovals?: number }) {
+export function TopBar({
+  pendingApprovals = 0,
+  userEmail = null,
+}: {
+  pendingApprovals?: number;
+  userEmail?: string | null;
+}) {
   const pathname = usePathname() ?? '/';
   const [mobileOpen, setMobileOpen] = useState(false);
   const [deptOpen, setDeptOpen] = useState(false);
@@ -189,14 +199,14 @@ export function TopBar({ pendingApprovals = 0 }: { pendingApprovals?: number }) 
 
   return (
     <header className="no-print sticky top-0 z-30 grain border-b border-cream/10 bg-green-deep text-cream">
-      <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-6 px-6 py-4">
-        <Link href="/" className="group flex items-center gap-3">
+      <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 px-6 py-4 2xl:gap-6">
+        <Link href="/" className="group flex shrink-0 items-center gap-3">
           <BrandMark size={28} tone="inverse" />
           <span className="leading-tight">
             <span className="block font-display text-xl font-semibold tracking-tight">
               Pulse <span className="italic-amber font-display">Command</span>
             </span>
-            <span className="block text-[10px] uppercase tracking-[0.08em] text-cream/65">
+            <span className="block whitespace-nowrap text-[10px] uppercase tracking-[0.08em] text-cream/65">
               Agency operating engine
             </span>
           </span>
@@ -258,6 +268,25 @@ export function TopBar({ pendingApprovals = 0 }: { pendingApprovals?: number }) 
           </div>
         </nav>
 
+        {userEmail && (
+          <div className="hidden shrink-0 items-center gap-2 md:flex" title={userEmail}>
+            <span
+              className="hidden max-w-[220px] truncate text-[11px] text-cream/70 2xl:block"
+              title={userEmail}
+            >
+              {userEmail}
+            </span>
+            <span
+              aria-label={`Signed in as ${userEmail}`}
+              className="grid h-7 w-7 place-items-center rounded-full border border-cream/25 text-[10px] font-semibold tracking-normal text-cream/80 2xl:hidden"
+              title={userEmail}
+            >
+              {emailInitials(userEmail)}
+            </span>
+            <SignOutButton compact />
+          </div>
+        )}
+
         <button
           type="button"
           aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
@@ -317,9 +346,38 @@ export function TopBar({ pendingApprovals = 0 }: { pendingApprovals?: number }) 
               </div>
             ))}
           </div>
+
+          {userEmail && (
+            <div className="mt-5 flex items-center justify-between gap-3 border-t border-cream/10 pt-5">
+              <span className="truncate text-[12px] text-cream/75">{userEmail}</span>
+              <SignOutButton />
+            </div>
+          )}
         </div>
       )}
     </header>
+  );
+}
+
+/** `compact` drops the label below 2xl so the bar fits a laptop; the icon keeps its name. */
+function SignOutButton({ compact = false }: { compact?: boolean }) {
+  return (
+    <form
+      action={async () => {
+        await signOut();
+        window.location.assign('/sign-in');
+      }}
+    >
+      <button
+        type="submit"
+        aria-label="Sign out"
+        title="Sign out"
+        className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-[11px] uppercase tracking-[0.08em] text-cream/70 transition-colors duration-150 hover:bg-cream/5 hover:text-cream"
+      >
+        <LogOut size={14} />
+        <span className={compact ? 'hidden 2xl:inline' : undefined}>Sign out</span>
+      </button>
+    </form>
   );
 }
 

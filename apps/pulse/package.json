@@ -11,7 +11,9 @@
     "test:watch": "vitest",
     "dev:gh:poll": "tsx scripts/dev/github-poll.ts",
     "dev:fs:scan": "tsx scripts/dev/fs-scan.ts",
-    "dev:discover": "tsx scripts/dev/discover.ts"
+    "dev:discover": "tsx scripts/dev/discover.ts",
+    "seed:calendars": "tsx scripts/seed-calendar-clients.ts",
+    "seed:scale": "tsx scripts/seed-scale.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.95.1",
@@ -23,6 +25,7 @@
     "lucide-react": "^1.11.0",
     "next": "16.2.4",
     "pg": "^8.20.0",
+    "pg-connection-string": "2.12.0",
     "react": "19.2.5",
     "react-dom": "19.2.5",
     "tailwind-merge": "^2.5.4",
